@@ -72,7 +72,7 @@ local ayarlar = {
 
     fpsGolge = false, fpsMateryal = false, fpsEfekt = false, fpsSis = false, fpsKalite = false,
     killauraAktif = false, killauraNPC = true, killauraPlayer = false, killauraMenzil = 25, killauraCps = 16,
-    autoPitch = false, pitchDuvarTuru = "Auto", pitchMod = "360", pitchBosluk = 3.5, pitchAralik = 0.1,
+    autoPitch = false, pitchDuvarTuru = "Auto", pitchMod = "Dip Dibe (Hızlı)", pitchBosluk = 2.2, pitchAralik = 0.005,
     pitchMenzil = 35, pitchInsanGibi = false, pitchSikistiriciKill = true, pitchTusu = Enum.KeyCode.G, tribeKontrol = true,
     marketSniper = false, marketOtoAl = false, marketEsik = 50, marketTaramaAralik = 8,
     marketMaxFiyat = 100000, marketMaxAdet = 1, marketListingType = 1, marketTakipListesi = {},
@@ -695,7 +695,7 @@ inputEkle(pages.Path, 1, 64, "Bekleme (sn):", "pathBekleme", false, 0, 300)
 toggleEkle(pages.Path, 2, 2, "PATH YURU (LOOP)", "pathAktif")
 toggleEkle(pages.Path, 2, 36, "AUTO-CLICKER", "autoClickAktif")
 
--- ===== COMBAT (GÜNCELLENMİŞ KILLAURA & PITCH) =====
+-- ===== COMBAT (ULTRA HIZLI & DİP DİBE PITCH) =====
 do
     local tribeUyeleri = {}
     local tribeDinleniyor = false
@@ -733,7 +733,7 @@ do
         return (uid ~= nil) and (uid == player.UserId or tribeUyeleri[uid] == true)
     end
 
-    -- ENVANTER KONTROLÜ (İSİMLER DÜZELTİLDİ)
+    -- ENVANTER VE DUVAR SEÇİMİ
     local function envList()
         local mg = pgui:FindFirstChild("MainGui"); local rp = mg and mg:FindFirstChild("RightPanel")
         local inv = rp and rp:FindFirstChild("Inventory"); return inv and inv:FindFirstChild("List")
@@ -753,7 +753,6 @@ do
         local list = envList(); if not list then return true end
         local g = list:FindFirstChild(itemAdi)
         if not g then
-            -- İsim türevlerini de ara (örnek: "Iron" / "Iron Bar")
             for _, c in ipairs(list:GetChildren()) do
                 if c.Name:lower():find(itemAdi:lower(), 1, true) then g = c; break end
             end
@@ -764,7 +763,6 @@ do
         return q >= adet
     end
 
-    -- DUVAR VE MALZEME EŞLEŞTİRMESİ
     local duvarOncelik = { "Emerald Wall", "Magnetite Wall", "Crystal Wall", "Obsidian Wall", "Adurite Wall", "Iron Wall", "Stone Wall", "Ice Wall", "Wood Wall" }
     local duvarMalzeme = {
         ["Wood Wall"] = { ["Log"] = 2 }, ["Ice Wall"] = { ["Ice Cube"] = 6 }, ["Stone Wall"] = { ["Stone"] = 6 },
@@ -780,14 +778,12 @@ do
     end
 
     local function enIyiDuvarBul()
-        if ayarlar.pitchDuvarTuru ~= "Auto" then
-            return ayarlar.pitchDuvarTuru -- Manuel seçilirse doğrudan onu kullan
-        end
+        if ayarlar.pitchDuvarTuru ~= "Auto" then return ayarlar.pitchDuvarTuru end
         for _, d in ipairs(duvarOncelik) do if duvarYeterli(d) then return d end end
         return "Wood Wall"
     end
 
-    -- PITCH MANZARA & DUVAR HESAPLAMA
+    -- ULTRARAPID DİP DİBE PITCH MANTIĞI (ÖNCE ARKA -> ÖN -> SAĞ -> SOL)
     local function pitchHedefBul(hrp, char)
         local hedefRoot, hedefMesafe = nil, math.huge
         local pf = workspace:FindFirstChild("Players")
@@ -801,43 +797,35 @@ do
     end
 
     local function pitchKonumlariUret(hedefRoot)
-        local hp = hedefRoot.Position
-        local groundY = hp.Y - 2.5 -- Ayak/Zemin seviyesi
-        local yr = ayarlar.pitchBosluk
-        local konumlar = {}
+        local cf = hedefRoot.CFrame
+        local hp = cf.Position
+        local look = cf.LookVector
+        local right = cf.RightVector
+        local offset = ayarlar.pitchBosluk -- Varsayılan 2.2 stud (Dip Dibe)
 
-        if ayarlar.pitchMod == "360" then
-            local ds = 6; local aa = (math.pi * 2) / ds; local ba = math.rad(math.random(0, 59))
-            for i = 1, ds do
-                local a = ba + (i - 1) * aa
-                if ayarlar.pitchInsanGibi then a = a + math.rad(math.random(-8, 8)) end
-                local o = Vector3.new(math.cos(a) * yr, 0, math.sin(a) * yr)
-                table.insert(konumlar, Vector3.new(hp.X + o.X, groundY, hp.Z + o.Z))
-            end
-        elseif ayarlar.pitchMod == "Kutu" then
-            local cf = hedefRoot.CFrame; local r, l = cf.RightVector * (yr/1.5), cf.LookVector * (yr/1.5)
-            table.insert(konumlar, Vector3.new(hp.X + r.X, groundY, hp.Z + r.Z))
-            table.insert(konumlar, Vector3.new(hp.X - r.X, groundY, hp.Z - r.Z))
-            table.insert(konumlar, Vector3.new(hp.X + l.X, groundY, hp.Z + l.Z))
-            table.insert(konumlar, Vector3.new(hp.X - l.X, groundY, hp.Z - l.Z))
-        else
-            local cf = hedefRoot.CFrame; local r = cf.RightVector * (yr/1.5)
-            table.insert(konumlar, Vector3.new(hp.X + r.X, groundY, hp.Z + r.Z))
-            table.insert(konumlar, Vector3.new(hp.X - r.X, groundY, hp.Z - r.Z))
-        end
-        return konumlar, Vector3.new(hp.X, groundY, hp.Z)
+        local konumlar = {
+            -- 1. Rakibin tam arkası (Kaçamasın diye ilk burası)
+            hp - (look * offset),
+            -- 2. Rakibin tam önü
+            hp + (look * offset),
+            -- 3. Sağ yan
+            hp + (right * offset),
+            -- 4. Sol yan
+            hp - (right * offset)
+        }
+        return konumlar, hp
     end
 
-    local function pitchYerlestir(konumlar, hpCenter, devamMi)
-        local y = 0
+    local function pitchYerlestir(konumlar, hpCenter)
         local hd = enIyiDuvarBul()
         for _, k in ipairs(konumlar) do
-            if not scriptCalisiyor or not devamMi() then break end
+            if not scriptCalisiyor then break end
             local cf = CFrame.lookAt(k, hpCenter)
             pcall(function() packets.PlaceStructure.send({ cframe = cf, buildingName = hd }) end)
-            y = y + 1; task.wait(ayarlar.pitchAralik)
+            if ayarlar.pitchAralik > 0 then
+                task.wait(ayarlar.pitchAralik)
+            end
         end
-        return y, false
     end
 
     local function pitchSikistirKill()
@@ -853,10 +841,10 @@ do
         local hedefRoot, hedefMesafe = pitchHedefBul(hrp, char)
         if not hedefRoot then bildir("Yakin dusman yok", "hata"); return end
         
-        bildir("Pitch basladi: " .. math.floor(hedefMesafe) .. "m", "bilgi")
+        bildir("Pitch atildi! (" .. math.floor(hedefMesafe) .. "m)", "basari")
         local konumlar, hpCenter = pitchKonumlariUret(hedefRoot)
         task.spawn(function()
-            pitchYerlestir(konumlar, hpCenter, function() return true end)
+            pitchYerlestir(konumlar, hpCenter)
             pitchSikistirKill()
         end)
     end
@@ -907,15 +895,13 @@ do
     end
     
     seciciEkle(2, 130, "Duvar", "pitchDuvarTuru", { "Auto", "Emerald Wall", "Magnetite Wall", "Crystal Wall", "Obsidian Wall", "Adurite Wall", "Iron Wall", "Stone Wall", "Ice Wall", "Wood Wall" })
-    seciciEkle(1, 162, "Mod", "pitchMod", { "360", "Kutu", "2 Duvar" })
-    toggleEkle(pages.Combat, 2, 162, "INSAN SIM", "pitchInsanGibi")
-    inputEkle(pages.Combat, 1, 194, "Yaricap:", "pitchBosluk", false, 2, 10)
-    inputEkle(pages.Combat, 2, 194, "Gecikme:", "pitchAralik", false, 0.02, 2)
-    toggleEkle(pages.Combat, 1, 226, "SIKISTIR+KILL", "pitchSikistiriciKill")
-    inputEkle(pages.Combat, 2, 226, "Pitch Menzil:", "pitchMenzil", false, 5, 100)
+    inputEkle(pages.Combat, 1, 162, "Mesafe (Stud):", "pitchBosluk", false, 1.5, 6)
+    inputEkle(pages.Combat, 2, 162, "Gecikme (sn):", "pitchAralik", false, 0, 1)
+    toggleEkle(pages.Combat, 1, 194, "SIKISTIR+KILL", "pitchSikistiriciKill")
+    inputEkle(pages.Combat, 2, 194, "Pitch Menzil:", "pitchMenzil", false, 5, 100)
 
     local pitchKeyHolder = Instance.new("Frame", pages.Combat)
-    pitchKeyHolder.Size = UDim2.new(0.49, 0, 0, 26); pitchKeyHolder.Position = UDim2.new(0, 0, 0, 258)
+    pitchKeyHolder.Size = UDim2.new(0.49, 0, 0, 26); pitchKeyHolder.Position = UDim2.new(0, 0, 0, 226)
     pitchKeyHolder.BackgroundColor3 = TEMA.ustBar
     Instance.new("UICorner", pitchKeyHolder).CornerRadius = UDim.new(0, 5)
     local pitchKeyLbl = Instance.new("TextLabel", pitchKeyHolder)
@@ -945,7 +931,7 @@ do
     end)
     table.insert(ekTemizle, function() pitchConn:Disconnect() end)
 
-    -- KILLAURA DÖNGÜSÜ (HIZLI & ANİMASYONLU)
+    -- KILLAURA DÖNGÜSÜ
     task.spawn(function()
         while scriptCalisiyor do
             if not ayarlar.killauraAktif then
@@ -995,17 +981,17 @@ do
     -- AUTO-PITCH DÖNGÜSÜ
     task.spawn(function()
         while scriptCalisiyor do
-            if not ayarlar.autoPitch then task.wait(0.3); continue end
+            if not ayarlar.autoPitch then task.wait(0.2); continue end
             local char = player.Character; local hrp = char and char:FindFirstChild("HumanoidRootPart"); local hum = char and char:FindFirstChildOfClass("Humanoid")
-            if not hrp or not hum or hum.Health <= 0 then task.wait(0.3); continue end
+            if not hrp or not hum or hum.Health <= 0 then task.wait(0.2); continue end
             
             local hedefRoot = pitchHedefBul(hrp, char)
-            if not hedefRoot then task.wait(0.2); continue end
+            if not hedefRoot then task.wait(0.15); continue end
             
             local konumlar, hpCenter = pitchKonumlariUret(hedefRoot)
-            pitchYerlestir(konumlar, hpCenter, function() return ayarlar.autoPitch end)
+            pitchYerlestir(konumlar, hpCenter)
             pitchSikistirKill()
-            task.wait(0.2)
+            task.wait(0.15)
         end
     end)
 
@@ -1473,7 +1459,7 @@ local conn3 = RunService.Heartbeat:Connect(function(dt)
             for _, veri in pairs(aktifESP) do
                 if veri.part and veri.part.Parent and veri.gui and veri.gui.Parent then
                     local etiket = veri.gui:FindFirstChild("Etiket")
-                    if etiket then
+                    if etiket meveudun
                         local mesafe = math.floor((veri.part.Position - pos).Magnitude)
                         etiket.Text = veri.ad .. " [" .. mesafe .. "m]"
                     end
@@ -1488,7 +1474,7 @@ _G.BoogaHubTemizle = function()
     if conn1 then conn1:Disconnect() end
     if conn2 then conn2:Disconnect() end
     if conn3 then conn3:Disconnect() end
-    for _, fn in ipairs(ekTemizle) do pcall(fn) end
+    for _, fn in ipairs(ekHooks) do pcall(fn) end
     if markerKlasor then markerKlasor:Destroy() end
     espTemizleHepsi()
 end
