@@ -850,13 +850,32 @@ do
     end
 
     -- KILLAURA LOKAL ANİMASYON OYNATICI
+    local killauraAnimCache
     local function killauraAnimasyonOyna()
         local char = player.Character
         if not char then return end
         local tool = char:FindFirstChildWhichIsA("Tool")
-        if tool then
-            pcall(function() tool:Activate() end)
-        end
+        if not tool then return end
+        pcall(function() tool:Activate() end)
+        -- aletin icindeki swing animasyonunu oynat (varsa)
+        pcall(function()
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            local animator = hum and (hum:FindFirstChildOfClass("Animator") or Instance.new("Animator", hum))
+            if not animator then return end
+            local anim
+            for _, d in ipairs(tool:GetDescendants()) do
+                if d:IsA("Animation") and d.AnimationId ~= "" then
+                    local n = d.Name:lower()
+                    if n:find("swing") or n:find("attack") or n:find("hit") or n:find("slash") then anim = d; break end
+                    anim = anim or d
+                end
+            end
+            if not anim then return end
+            killauraAnimCache = killauraAnimCache or {}
+            local tr = killauraAnimCache[anim]
+            if not tr then tr = animator:LoadAnimation(anim); killauraAnimCache[anim] = tr end
+            if not tr.IsPlaying then tr:Play() end
+        end)
     end
 
     -- UI SETUP
@@ -942,6 +961,7 @@ do
             if not hrp or not hum or hum.Health <= 0 then task.wait(0.2); continue end
             
             local hedefler, kollar = {}, {}
+            local enYakinMesafe, enYakinPos = math.huge, nil
             if ayarlar.killauraNPC then
                 local hc = workspace:FindFirstChild("HumanoidCritters"); local c = workspace:FindFirstChild("Critters")
                 if hc then table.insert(kollar, hc) end; if c then table.insert(kollar, c) end
@@ -960,7 +980,11 @@ do
                                 if did then eid = did; break end 
                             end 
                         end
-                        if eid then table.insert(hedefler, eid) end
+                        if eid then
+                            table.insert(hedefler, eid)
+                            local m = (r.Position - hrp.Position).Magnitude
+                            if m < enYakinMesafe then enYakinMesafe = m; enYakinPos = r.Position end
+                        end
                     end
                 end
             end
@@ -970,7 +994,12 @@ do
             
             if #hedefler > 0 then
                 pcall(function() 
-                    packets.SwingTool.send({ entityIDs = hedefler, playerStates = {}, cframe = hrp.CFrame, timestamp = workspace:GetServerTimeNow() })
+                    local bakis = hrp.CFrame
+                    if enYakinPos then
+                        local d = Vector3.new(enYakinPos.X, hrp.Position.Y, enYakinPos.Z)
+                        if (d - hrp.Position).Magnitude > 0.1 then bakis = CFrame.lookAt(hrp.Position, d) end
+                    end
+                    packets.SwingTool.send({ entityIDs = hedefler, playerStates = {}, cframe = bakis, timestamp = workspace:GetServerTimeNow() })
                     killauraAnimasyonOyna()
                 end)
             end
@@ -1459,7 +1488,7 @@ local conn3 = RunService.Heartbeat:Connect(function(dt)
             for _, veri in pairs(aktifESP) do
                 if veri.part and veri.part.Parent and veri.gui and veri.gui.Parent then
                     local etiket = veri.gui:FindFirstChild("Etiket")
-                    if etiket meveudun
+                    if etiket then
                         local mesafe = math.floor((veri.part.Position - pos).Magnitude)
                         etiket.Text = veri.ad .. " [" .. mesafe .. "m]"
                     end
