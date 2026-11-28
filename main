@@ -79,20 +79,22 @@ local ayarlar = {
     marketSafeMod = true, marketFullTarama = false, marketFullMaxItem = 50
 }
 
--- AÇLIK TAKİBİ
+-- AÇLIK TAKİBİ (oyunun kendi paket dinleyicisine karismamak icin sadece AUTO-HUNGER acikken dinlenir)
 local guncelAclik = 100
-pcall(function()
-    if packets.UpdateStats and packets.UpdateStats.listen then
-        packets.UpdateStats.listen(function(data)
-            if data and data.food then guncelAclik = data.food end
-        end)
-    end
-    if packets.UpdateStatsUnreliable and packets.UpdateStatsUnreliable.listen then
-        packets.UpdateStatsUnreliable.listen(function(data)
-            if data and data.food then guncelAclik = data.food end
-        end)
-    end
-end)
+local aclikDinleniyor = false
+local function aclikDinleBaslat()
+    if aclikDinleniyor then return end
+    aclikDinleniyor = true
+    pcall(function()
+        local function isle(data)
+            if not scriptCalisiyor then return end
+            pcall(function() if data and data.food then guncelAclik = data.food end end)
+        end
+        if packets.UpdateStats and packets.UpdateStats.listen then packets.UpdateStats.listen(isle) end
+        if packets.UpdateStatsUnreliable and packets.UpdateStatsUnreliable.listen then packets.UpdateStatsUnreliable.listen(isle) end
+    end)
+end
+table.insert(ekHooks, function() if ayarlar.hungerAktif then aclikDinleBaslat() end end)
 
 -- TOPLANABİLİR EŞYALAR (Crystal Chunk güncel)
 local itemListesi = {
@@ -578,7 +580,7 @@ end
 -- === 1. SEKME: EAT & HUNGER (2 Sütun Yatay) ===
 toggleEkle(pages.Eat, 1, 2, "AUTO-EAT", "eatAktif")
 inputEkle(pages.Eat, 1, 34, "Can Esigi %:", "canEsigi", false, 1, 99)
-toggleEkle(pages.Eat, 1, 66, "AUTO-HUNGER", "hungerAktif")
+toggleEkle(pages.Eat, 1, 66, "AUTO-HUNGER", "hungerAktif", function(v) if v then aclikDinleBaslat() end end)
 inputEkle(pages.Eat, 1, 98, "Aclik Esigi %:", "hungerEsigi", false, 1, 99)
 
 inputEkle(pages.Eat, 2, 2, "Hiz (CPS):", "cps", false, 1, nil)
@@ -699,32 +701,27 @@ toggleEkle(pages.Path, 2, 36, "AUTO-CLICKER (ORTA)", "autoClickAktif")
 
 -- ===== COMBAT (KILLAURA / PITCH) =====
 do
-    local itemAdlari = {}
-    pcall(function()
-        local idMod = require(ReplicatedStorage.Modules.data.itemData)
-        if type(idMod) == "table" then
-            for k, v in pairs(idMod) do
-                if type(v) == "table" and type(v.id) == "number" then itemAdlari[v.id] = k
-                elseif type(v) == "number" and type(k) == "string" then itemAdlari[v] = k end
-            end
-        end
-    end)
-
-    -- TRIBE
+    -- TRIBE (oyunun kendi dinleyicisine karismamak icin sadece gerektiginde dinlenir)
     local tribeUyeleri = {}
-    pcall(function()
-        if packets.UpdateTribe and packets.UpdateTribe.listen then
-            packets.UpdateTribe.listen(function(data)
-                if not data or not scriptCalisiyor then return end
-                if data.members then
-                    table.clear(tribeUyeleri)
-                    for _, m in ipairs(data.members) do if m.userId then tribeUyeleri[m.userId] = true end end
-                end
-            end)
-        end
-        if packets.TribeDisbanded and packets.TribeDisbanded.listen then packets.TribeDisbanded.listen(function() table.clear(tribeUyeleri) end) end
-        if packets.RequestTribeData and packets.RequestTribeData.send then pcall(function() packets.RequestTribeData.send() end) end
-    end)
+    local tribeDinleniyor = false
+    local function tribeDinleBaslat()
+        if tribeDinleniyor then return end
+        tribeDinleniyor = true
+        pcall(function()
+            if packets.UpdateTribe and packets.UpdateTribe.listen then
+                packets.UpdateTribe.listen(function(data)
+                    if not scriptCalisiyor then return end
+                    pcall(function()
+                        if data and data.members then
+                            table.clear(tribeUyeleri)
+                            for _, m in ipairs(data.members) do if m.userId then tribeUyeleri[m.userId] = true end end
+                        end
+                    end)
+                end)
+            end
+            if packets.RequestTribeData and packets.RequestTribeData.send then packets.RequestTribeData.send() end
+        end)
+    end
     local function entityUserIdAl(ent)
         local uid = ent:GetAttribute("UserId") or ent:GetAttribute("userId") or ent:GetAttribute("Owner")
         if uid then return uid end
@@ -739,16 +736,10 @@ do
         return (uid ~= nil) and (uid == player.UserId or tribeUyeleri[uid] == true)
     end
 
-    -- ENVANTER MIKTARI
-    local envanterMiktar, envIdx = {}, {}
+    -- ENVANTER (paket dinlemeden, sadece arayuzden okunur)
     local function envList()
         local mg = pgui:FindFirstChild("MainGui"); local rp = mg and mg:FindFirstChild("RightPanel")
         local inv = rp and rp:FindFirstChild("Inventory"); return inv and inv:FindFirstChild("List")
-    end
-    local function adByIndex(i)
-        local list = envList(); if not list then return nil end
-        for _, g in ipairs(list:GetChildren()) do if g:IsA("GuiObject") and g.LayoutOrder == i then return g.Name end end
-        return nil
     end
     local function guiMiktarOku(g)
         local q = g:GetAttribute("Quantity") or g:GetAttribute("Amount")
@@ -761,35 +752,11 @@ do
         end
         return nil
     end
-    pcall(function()
-        if packets.ItemAdded and packets.ItemAdded.listen then packets.ItemAdded.listen(function(d)
-            if not scriptCalisiyor or not d then return end
-            envIdx[d.index] = nil
-            local ad = itemAdlari[d.itemID]
-            if ad then envIdx[d.index] = ad; envanterMiktar[ad] = d.quantity
-            else task.delay(0.4, function() local a2 = adByIndex(d.index); if a2 then envIdx[d.index] = a2; envanterMiktar[a2] = d.quantity end end) end
-        end) end
-        if packets.ItemChanged and packets.ItemChanged.listen then packets.ItemChanged.listen(function(d)
-            if not scriptCalisiyor or not d then return end
-            local ad = envIdx[d.key] or adByIndex(d.key)
-            if ad then envIdx[d.key] = ad; envanterMiktar[ad] = d.quantity end
-        end) end
-        if packets.ItemRemoved and packets.ItemRemoved.listen then packets.ItemRemoved.listen(function(k)
-            if not scriptCalisiyor then return end
-            local ad = envIdx[k] or adByIndex(k); envIdx[k] = nil
-            if ad then envanterMiktar[ad] = nil end
-        end) end
-        if packets.UpdateInventoryFromRebirth and packets.UpdateInventoryFromRebirth.listen then packets.UpdateInventoryFromRebirth.listen(function(arr)
-            if not scriptCalisiyor or type(arr) ~= "table" then return end
-            table.clear(envanterMiktar); table.clear(envIdx)
-            for _, e in ipairs(arr) do envanterMiktar[e.name] = e.quantity end
-        end) end
-    end)
     local function envanterdeVarMi(itemAdi, adet)
         local list = envList(); local g = list and list:FindFirstChild(itemAdi)
         if not g then return false end
-        local q = envanterMiktar[itemAdi]
-        if q == nil then q = guiMiktarOku(g) or 1 end
+        local q = guiMiktarOku(g)
+        if q == nil then return true end -- miktar okunamadi: esya var, yeterli say
         return q >= adet
     end
 
@@ -870,6 +837,7 @@ do
     end
 
     local function pitchTetikle()
+        tribeDinleBaslat()
         local char = player.Character; local hrp = char and char:FindFirstChild("HumanoidRootPart"); local hum = char and char:FindFirstChildOfClass("Humanoid")
         if not hrp or not hum or hum.Health <= 0 then return end
         if not enIyiDuvarBul() then bildir("Duvar malzemesi yok", "hata"); return end
@@ -891,7 +859,7 @@ do
     inputEkle(pages.Combat, 2, 2, "Menzil (Stud):", "killauraMenzil", false, 3, 40)
     toggleEkle(pages.Combat, 1, 34, "NPC VUR", "killauraNPC")
     inputEkle(pages.Combat, 2, 34, "Vurus CPS:", "killauraCps", false, 1, 20)
-    toggleEkle(pages.Combat, 1, 66, "PLAYER VUR (PVP)", "killauraPlayer")
+    toggleEkle(pages.Combat, 1, 66, "PLAYER VUR (PVP)", "killauraPlayer", function(v) if v then tribeDinleBaslat() end end)
     killauraHedefLabel = Instance.new("TextLabel", pages.Combat)
     killauraHedefLabel.Size = UDim2.new(0.49, 0, 0, 26); killauraHedefLabel.Position = UDim2.new(0.51, 0, 0, 66)
     killauraHedefLabel.BackgroundColor3 = TEMA.ustBar; killauraHedefLabel.Text = "Hedef: 0"
@@ -899,6 +867,7 @@ do
     Instance.new("UICorner", killauraHedefLabel).CornerRadius = UDim.new(0, 5)
     toggleEkle(pages.Combat, 1, 98, "TRIBE FILTRE", "tribeKontrol")
     toggleEkle(pages.Combat, 1, 130, "AUTO-PITCH", "autoPitch", function(v)
+        if v then tribeDinleBaslat() end
         if v and ayarlar.pitchSikistiriciKill then ayarlar.killauraAktif = true; for _, fn in ipairs(uiSenkron) do fn() end end
     end)
 
@@ -1015,6 +984,8 @@ do
             if ayarlar.pitchInsanGibi then task.wait(math.random(50, 200) / 100) else task.wait(0.3) end
         end
     end)
+
+    table.insert(ekHooks, function() if ayarlar.killauraPlayer or ayarlar.autoPitch then tribeDinleBaslat() end end)
 end
 
 -- ===== MARKET SNIPER =====
@@ -1031,8 +1002,9 @@ do
         end
     end)
 
+    local marketDinleBaslat
     -- UI
-    toggleEkle(pages.Market, 1, 2, "MARKET SNIPER", "marketSniper")
+    toggleEkle(pages.Market, 1, 2, "MARKET SNIPER", "marketSniper", function(v) if v then marketDinleBaslat() end end)
     toggleEkle(pages.Market, 1, 34, "OTO AL (RISKLI)", "marketOtoAl")
     toggleEkle(pages.Market, 1, 66, "SAFE MOD", "marketSafeMod")
     toggleEkle(pages.Market, 1, 98, "FULL TARAMA", "marketFullTarama")
@@ -1105,10 +1077,8 @@ do
         return tostring(id)
     end
 
-    pcall(function()
-        if packets.MarketPayload and packets.MarketPayload.listen then
-            packets.MarketPayload.listen(function(data)
-                if not scriptCalisiyor or not data then return end
+    local function marketIsle(data)
+                if not data then return end
                 if data.browse and data.browse.items then
                     for _, b in ipairs(data.browse.items) do
                         if b.itemId and not marketKuyrukSet[b.itemId] then marketKuyrukSet[b.itemId] = true; table.insert(marketFullKuyruk, b.itemId) end
@@ -1152,9 +1122,20 @@ do
                         end
                     end
                 end
-            end)
-        end
-    end)
+    end
+
+    local marketDinleniyor = false
+    marketDinleBaslat = function()
+        if marketDinleniyor then return end
+        marketDinleniyor = true
+        pcall(function()
+            if packets.MarketPayload and packets.MarketPayload.listen then
+                packets.MarketPayload.listen(function(data)
+                    if scriptCalisiyor then pcall(marketIsle, data) end
+                end)
+            end
+        end)
+    end
 
     local function marketItemTara(itemId)
         pcall(function() packets.MarketRequest.send({ itemView = { itemId = itemId, listingType = ayarlar.marketListingType, order = 1, skip = 0 } }) end)
@@ -1358,6 +1339,8 @@ local function configYukle(ad)
     ayarlar.autoClickAktif = false
     ayarlar.killauraAktif = false
     ayarlar.autoPitch = false
+    ayarlar.marketSniper = false
+    ayarlar.marketOtoAl = false
 
     if veri.seciliItemler then
         for k, v in pairs(veri.seciliItemler) do
@@ -1466,7 +1449,7 @@ cfgSaveBtn.MouseButton1Click:Connect(function()
     for k, v in pairs(ayarlar) do
         if k == "eatTusu" or k == "pitchTusu" then
             kayitAyar[k] = v.Name
-        elseif k == "pathAktif" or k == "autoClickAktif" or k == "killauraAktif" or k == "autoPitch" then
+        elseif k == "pathAktif" or k == "autoClickAktif" or k == "killauraAktif" or k == "autoPitch" or k == "marketSniper" or k == "marketOtoAl" then
             kayitAyar[k] = false
         elseif k ~= "guiTusu" then
             kayitAyar[k] = v
