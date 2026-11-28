@@ -72,7 +72,7 @@ local ayarlar = {
 
     fpsGolge = false, fpsMateryal = false, fpsEfekt = false, fpsSis = false, fpsKalite = false,
     killauraAktif = false, killauraNPC = true, killauraPlayer = false, killauraMenzil = 25, killauraCps = 16,
-    autoPitch = false, pitchDuvarTuru = "Auto", pitchMod = "Dip Dibe (Hızlı)", pitchBosluk = 2.2, pitchAralik = 0.005,
+    autoPitch = false, pitchDuvarTuru = "Auto", pitchMod = "Dip Dibe (Hızlı)", pitchBosluk = 2.2, pitchAralik = 0.03, pitchOngoru = 0.12,
     pitchMenzil = 35, pitchInsanGibi = false, pitchSikistiriciKill = true, pitchTusu = Enum.KeyCode.G, tribeKontrol = true,
     marketSniper = false, marketOtoAl = false, marketEsik = 50, marketTaramaAralik = 8,
     marketMaxFiyat = 100000, marketMaxAdet = 1, marketListingType = 1, marketTakipListesi = {},
@@ -797,23 +797,27 @@ do
     end
 
     local function pitchKonumlariUret(hedefRoot)
-        local cf = hedefRoot.CFrame
-        local hp = cf.Position
-        local look = cf.LookVector
-        local right = cf.RightVector
-        local offset = ayarlar.pitchBosluk -- Varsayılan 2.2 stud (Dip Dibe)
-
-        local konumlar = {
-            -- 1. Rakibin tam arkası (Kaçamasın diye ilk burası)
-            hp - (look * offset),
-            -- 2. Rakibin tam önü
-            hp + (look * offset),
-            -- 3. Sağ yan
-            hp + (right * offset),
-            -- 4. Sol yan
-            hp - (right * offset)
-        }
-        return konumlar, hp
+        local hp = hedefRoot.Position
+        local vel = hedefRoot.AssemblyLinearVelocity
+        local hiz = Vector3.new(vel.X, 0, vel.Z)
+        local ping = 0
+        pcall(function() ping = player:GetNetworkPing() end)
+        -- hedef hareket ediyorsa, paketin sunucuya ulasacagi ana gore ilerideki konumu tahmin et
+        local ileri = math.clamp(ping * 2 + (ayarlar.pitchOngoru or 0.12), 0, 0.6)
+        local tahmin = Vector3.new(hp.X + hiz.X * ileri, hp.Y, hp.Z + hiz.Z * ileri)
+        local yon
+        if hiz.Magnitude > 2 then
+            yon = hiz.Unit
+        else
+            local l = hedefRoot.CFrame.LookVector
+            yon = Vector3.new(l.X, 0, l.Z)
+            yon = yon.Magnitude > 0.01 and yon.Unit or Vector3.new(0, 0, -1)
+        end
+        local sag = Vector3.new(-yon.Z, 0, yon.X)
+        local o = ayarlar.pitchBosluk
+        -- once gittigi yonun onu (koşarken duvara carpsin), sonra yanlar, en son arka
+        local konumlar = { tahmin + yon * o, tahmin + sag * o, tahmin - sag * o, tahmin - yon * o }
+        return konumlar, tahmin
     end
 
     local function pitchYerlestir(konumlar, hpCenter)
