@@ -1,5 +1,5 @@
 --[[
-    BOOGA HUB — MODERN EDITION + MARKET FULL/SAFE
+    BOOGA HUB vz1 — MODERN EDITION + MARKET FULL/SAFE
 ]]
 
 local Players = game:GetService("Players")
