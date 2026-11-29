@@ -72,8 +72,8 @@ local ayarlar = {
 
     fpsGolge = false, fpsMateryal = false, fpsEfekt = false, fpsSis = false, fpsKalite = false,
     killauraAktif = false, killauraNPC = true, killauraPlayer = false, killauraMenzil = 25, killauraCps = 16,
-    autoPitch = false, pitchDuvarTuru = "Auto", pitchMod = "Dip Dibe (Hızlı)", pitchBosluk = 2.2, pitchAralik = 0.03, pitchOngoru = 0.12,
-    pitchMenzil = 35, pitchInsanGibi = false, pitchSikistiriciKill = true, pitchTusu = Enum.KeyCode.G, tribeKontrol = true,
+    autoPitch = false, pitchDuvarTuru = "Auto", pitchMod = "Dip Dibe (Hızlı)", pitchBosluk = 2.2, pitchAralik = 0.03, pitchOngoru = 0.05,
+    pitchMenzil = 12, pitchInsanGibi = false, pitchSikistiriciKill = true, pitchTusu = Enum.KeyCode.G, tribeKontrol = true,
     marketSniper = false, marketOtoAl = false, marketEsik = 50, marketTaramaAralik = 8,
     marketMaxFiyat = 100000, marketMaxAdet = 1, marketListingType = 1, marketTakipListesi = {},
     marketSafeMod = true, marketFullTarama = false, marketFullMaxItem = 50
@@ -803,8 +803,8 @@ do
         local ping = 0
         pcall(function() ping = player:GetNetworkPing() end)
         -- hedef hareket ediyorsa, paketin sunucuya ulasacagi ana gore ilerideki konumu tahmin et
-        local ileri = math.clamp(ping * 2 + (ayarlar.pitchOngoru or 0.12), 0, 0.6)
-        local tahmin = Vector3.new(hp.X + hiz.X * ileri, hp.Y, hp.Z + hiz.Z * ileri)
+        local ileri = math.clamp(ping + (ayarlar.pitchOngoru or 0.05), 0, 0.35)
+        local tahmin = Vector3.new(hp.X + hiz.X * ileri, hp.Y - 3, hp.Z + hiz.Z * ileri) -- yapi zemine oturur (HRP'nin 3 stud alti)
         local yon
         if hiz.Magnitude > 2 then
             yon = hiz.Unit
@@ -816,7 +816,7 @@ do
         local sag = Vector3.new(-yon.Z, 0, yon.X)
         local o = ayarlar.pitchBosluk
         -- once gittigi yonun onu (koşarken duvara carpsin), sonra yanlar, en son arka
-        local konumlar = { tahmin + yon * o, tahmin + sag * o, tahmin - sag * o, tahmin - yon * o }
+        local konumlar = { tahmin + yon * o, tahmin - yon * o } -- duvarlar ~28 stud genis: yanlar birbirine girer, sadece on+arka
         return konumlar, tahmin
     end
 
@@ -825,6 +825,8 @@ do
         for _, k in ipairs(konumlar) do
             if not scriptCalisiyor then break end
             local cf = CFrame.lookAt(k, hpCenter)
+            local mr = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+            if mr and (k - mr.Position).Magnitude > 14 then continue end
             pcall(function() packets.PlaceStructure.send({ cframe = cf, buildingName = hd }) end)
             if ayarlar.pitchAralik > 0 then
                 task.wait(ayarlar.pitchAralik)
