@@ -73,7 +73,7 @@ local ayarlar = {
     fpsGolge = false, fpsMateryal = false, fpsEfekt = false, fpsSis = false, fpsKalite = false,
     killauraAktif = false, killauraNPC = true, killauraPlayer = false, killauraMenzil = 25, killauraCps = 16,
     autoPitch = false, pitchDuvarTuru = "Auto", pitchMod = "Dip Dibe (Hızlı)", pitchBosluk = 2.2, pitchAralik = 0.03, pitchOngoru = 0.05,
-    pitchMenzil = 12, pitchInsanGibi = false, pitchSikistiriciKill = true, pitchTusu = Enum.KeyCode.G, tribeKontrol = true,
+    pitchMenzil = 16, pitchInsanGibi = false, pitchSikistiriciKill = true, pitchTusu = Enum.KeyCode.G, tribeKontrol = true,
     marketSniper = false, marketOtoAl = false, marketEsik = 50, marketTaramaAralik = 8,
     marketMaxFiyat = 100000, marketMaxAdet = 1, marketListingType = 1, marketTakipListesi = {},
     marketSafeMod = true, marketFullTarama = false, marketFullMaxItem = 50
@@ -212,6 +212,21 @@ local function markerlariYenile()
 end
 
 -- ESP FONKSİYONLARI
+local function tribeRenkCoz(str)
+    if type(str) ~= "string" or str == "" then return Color3.fromRGB(255, 170, 60) end
+    local ok, c = pcall(function()
+        if str:match("^#?%x%x%x%x%x%x$") then return Color3.fromHex(str) end
+        local r, g, b = str:match("(%d+%.?%d*)[,%s]+(%d+%.?%d*)[,%s]+(%d+%.?%d*)")
+        if r then
+            r, g, b = tonumber(r), tonumber(g), tonumber(b)
+            if r <= 1 and g <= 1 and b <= 1 then return Color3.new(r, g, b) end
+            return Color3.fromRGB(r, g, b)
+        end
+        return BrickColor.new(str).Color
+    end)
+    return ok and c or Color3.fromRGB(255, 170, 60)
+end
+local tribeUyesiDis, tribeDinleDis, tribeDurumDis -- combat bolumunde doldurulur (tribe uyelerini ESP'de ayirmak icin)
 local function espTemizleHepsi()
     for _, veri in pairs(aktifESP) do
         if veri.gui and veri.gui.Parent then veri.gui:Destroy() end
@@ -227,7 +242,8 @@ local function espEkle(obj, baslik, renk)
     local bb = Instance.new("BillboardGui")
     bb.Name = "BoogaESP"
     bb.Adornee = adornee
-    bb.Size = UDim2.new(0, 145, 0, 30)
+    bb.Size = UDim2.new(0, 130, 0, 16)
+    bb.MaxDistance = 2500
     bb.StudsOffset = Vector3.new(0, 3.5, 0)
     bb.AlwaysOnTop = true
     bb.Parent = adornee
@@ -238,9 +254,9 @@ local function espEkle(obj, baslik, renk)
     lbl.BackgroundTransparency = 1
     lbl.Text = baslik
     lbl.TextColor3 = renk
-    lbl.TextStrokeTransparency = 0.2
-    lbl.Font = Enum.Font.Code
-    lbl.TextSize = 12
+    lbl.TextStrokeTransparency = 0.75
+    lbl.Font = Enum.Font.GothamMedium
+    lbl.TextSize = 11
     aktifESP[obj] = { gui = bb, part = adornee, ad = baslik }
 end
 
@@ -285,7 +301,26 @@ local function espGuncelle()
         if pf then
             for _, v in ipairs(pf:GetChildren()) do
                 if v ~= player.Character then
-                    espEkle(v, "[PLR] " .. v.Name, Color3.fromRGB(255, 100, 255))
+                    local durum, trRenk = nil, nil
+                    if tribeDurumDis then local ok, d, r = pcall(tribeDurumDis, v); if ok then durum, trRenk = d, r end end
+                    local baslik, renk
+                    if durum == "own" then
+                        baslik = "[TRIBE] " .. v.Name; renk = Color3.fromRGB(90, 255, 120)
+                    elseif durum == "ally" then
+                        baslik = "[ALLY] " .. v.Name; renk = Color3.fromRGB(80, 220, 255)
+                    elseif durum == "other" then
+                        baslik = "[" .. tostring(trRenk) .. "] " .. v.Name; renk = tribeRenkCoz(trRenk)
+                    else
+                        baslik = "[PLR] " .. v.Name; renk = Color3.fromRGB(255, 70, 70)
+                    end
+                    local mevcut = aktifESP[v]
+                    if mevcut then
+                        mevcut.ad = baslik
+                        local e = mevcut.gui and mevcut.gui:FindFirstChild("Etiket")
+                        if e then e.TextColor3 = renk end
+                    else
+                        espEkle(v, baslik, renk)
+                    end
                 end
             end
         end
@@ -640,7 +675,7 @@ filtreAcBtn.MouseButton1Click:Connect(function() filterFrame.Visible = not filte
 toggleEkle(pages.Visuals, 1, 12, "MADEN ESP", "espMaden", function() espTemizleHepsi(); espGuncelle() end)
 toggleEkle(pages.Visuals, 2, 12, "GOD ESP", "espGod", function() espTemizleHepsi(); espGuncelle() end)
 toggleEkle(pages.Visuals, 1, 48, "BOSS ESP", "espBoss", function() espTemizleHepsi(); espGuncelle() end)
-toggleEkle(pages.Visuals, 2, 48, "PLAYER ESP", "espOyuncu", function() espTemizleHepsi(); espGuncelle() end)
+toggleEkle(pages.Visuals, 2, 48, "PLAYER ESP", "espOyuncu", function(v) if v and tribeDinleDis then tribeDinleDis() end espTemizleHepsi(); espGuncelle() end)
 
 -- 4. SEKME: PATH & AUTO-CLICKER
 local pathBilgi = Instance.new("TextLabel", pages.Path)
@@ -697,8 +732,22 @@ toggleEkle(pages.Path, 2, 36, "AUTO-CLICKER", "autoClickAktif")
 
 -- ===== COMBAT (ULTRA HIZLI & DİP DİBE PITCH) =====
 do
-    local tribeUyeleri = {}
+    local tribeUyeleri = {}      -- kendi tribe uyeleri
+    local tribeRenk = {}         -- userId -> tribe rengi (metin)
+    local benimRenk = nil        -- kendi tribe rengi
+    local muttefikRenk = {}      -- muttefik tribe renkleri
+    local muttefikUye = {}       -- muttefik tribe uyeleri
     local tribeDinleniyor = false
+    local function muttefikleriYenile(tumTribeler)
+        table.clear(muttefikUye)
+        if not tumTribeler then return end
+        for renk, bilgi in pairs(tumTribeler) do
+            if muttefikRenk[renk] and bilgi and bilgi.members then
+                for _, m in ipairs(bilgi.members) do if m.userId then muttefikUye[m.userId] = true end end
+            end
+        end
+    end
+    local sonTumTribeler = nil
     local function tribeDinleBaslat()
         if tribeDinleniyor then return end
         tribeDinleniyor = true
@@ -707,16 +756,36 @@ do
                 packets.UpdateTribe.listen(function(data)
                     if not scriptCalisiyor then return end
                     pcall(function()
-                        if data and data.members then
-                            table.clear(tribeUyeleri)
-                            for _, m in ipairs(data.members) do if m.userId then tribeUyeleri[m.userId] = true end end
+                        if not data then return end
+                        benimRenk = data.color
+                        table.clear(muttefikRenk)
+                        for _, r in ipairs(data.allies or {}) do muttefikRenk[r] = true end
+                        table.clear(tribeUyeleri)
+                        for _, m in ipairs(data.members or {}) do
+                            if m.userId then tribeUyeleri[m.userId] = true; if data.color then tribeRenk[m.userId] = data.color end end
                         end
+                        muttefikleriYenile(sonTumTribeler)
+                    end)
+                end)
+            end
+            if packets.UpdateTribes and packets.UpdateTribes.listen then
+                packets.UpdateTribes.listen(function(data)
+                    if not scriptCalisiyor then return end
+                    pcall(function()
+                        if not data then return end
+                        sonTumTribeler = data
+                        for renk, bilgi in pairs(data) do
+                            for _, m in ipairs(bilgi.members or {}) do if m.userId then tribeRenk[m.userId] = renk end end
+                        end
+                        muttefikleriYenile(data)
                     end)
                 end)
             end
             if packets.RequestTribeData and packets.RequestTribeData.send then packets.RequestTribeData.send() end
         end)
     end
+
+    tribeDinleDis = tribeDinleBaslat
 
     local function entityUserIdAl(ent)
         local uid = ent:GetAttribute("UserId") or ent:GetAttribute("userId") or ent:GetAttribute("Owner")
@@ -730,7 +799,17 @@ do
         if not ayarlar.tribeKontrol then return false end
         if ent == player.Character then return true end
         local uid = entityUserIdAl(ent)
-        return (uid ~= nil) and (uid == player.UserId or tribeUyeleri[uid] == true)
+        return (uid ~= nil) and (uid == player.UserId or tribeUyeleri[uid] == true or muttefikUye[uid] == true)
+    end
+    tribeUyesiDis = tribeUyesiMi
+    -- ESP icin: "own" / "ally" / "other" (baska tribe) / nil (tribe'siz), ve tribe rengi
+    tribeDurumDis = function(ent)
+        local uid = entityUserIdAl(ent)
+        if not uid then return nil, nil end
+        if uid == player.UserId or tribeUyeleri[uid] then return "own", tribeRenk[uid] or benimRenk end
+        if muttefikUye[uid] then return "ally", tribeRenk[uid] end
+        if tribeRenk[uid] then return "other", tribeRenk[uid] end
+        return nil, nil
     end
 
     -- ENVANTER VE DUVAR SEÇİMİ
@@ -814,7 +893,9 @@ do
             yon = yon.Magnitude > 0.01 and yon.Unit or Vector3.new(0, 0, -1)
         end
         local sag = Vector3.new(-yon.Z, 0, yon.X)
-        local o = ayarlar.pitchBosluk
+        -- kayitlardan: duvar kalinligi (bakis yonunde): Wood ~5.8, Crystal ~3.5, Iron ~3. Duvar yuzu rakibe ~1.2 stud kalsin
+        local kalinlik = ({ ["Wood Wall"] = 5.8, ["Crystal Wall"] = 3.5, ["Iron Wall"] = 3.0 })[enIyiDuvarBul()] or 5.8
+        local o = kalinlik / 2 + (ayarlar.pitchKenar or 1.2)
         -- once gittigi yonun onu (koşarken duvara carpsin), sonra yanlar, en son arka
         local konumlar = { tahmin + yon * o, tahmin - yon * o } -- duvarlar ~28 stud genis: yanlar birbirine girer, sadece on+arka
         return konumlar, tahmin
@@ -826,7 +907,7 @@ do
             if not scriptCalisiyor then break end
             local cf = CFrame.lookAt(k, hpCenter)
             local mr = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-            if mr and (k - mr.Position).Magnitude > 14 then continue end
+            if mr and (k - mr.Position).Magnitude > 19.5 then continue end
             pcall(function() packets.PlaceStructure.send({ cframe = cf, buildingName = hd }) end)
             if ayarlar.pitchAralik > 0 then
                 task.wait(ayarlar.pitchAralik)
@@ -1026,11 +1107,11 @@ do
             local konumlar, hpCenter = pitchKonumlariUret(hedefRoot)
             pitchYerlestir(konumlar, hpCenter)
             pitchSikistirKill()
-            task.wait(0.15)
+            task.wait(0.5) -- ust uste binen duvarlar reddediliyor, bekle
         end
     end)
 
-    table.insert(ekHooks, function() if ayarlar.killauraPlayer or ayarlar.autoPitch then tribeDinleBaslat() end end)
+    table.insert(ekHooks, function() if ayarlar.killauraPlayer or ayarlar.autoPitch or ayarlar.espOyuncu then tribeDinleBaslat() end end)
 end
 
 -- ===== MARKET SNIPER =====
@@ -1496,7 +1577,7 @@ local conn3 = RunService.Heartbeat:Connect(function(dt)
                     local etiket = veri.gui:FindFirstChild("Etiket")
                     if etiket then
                         local mesafe = math.floor((veri.part.Position - pos).Magnitude)
-                        etiket.Text = veri.ad .. " [" .. mesafe .. "m]"
+                        etiket.Text = veri.ad .. " [" .. math.floor(mesafe * 0.28) .. "m]"
                     end
                 end
             end
