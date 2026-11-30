@@ -862,16 +862,96 @@ do
         return "Wood Wall"
     end
 
-    -- ===== PITCH (SABIT AYAR) =====
-    -- OYUNUN KENDI KURALI (ReplicatedStorage.Modules.util.gameUtil, placement kontrolu):
-    --   * Yapinin MERKEZI baska bir oyuncunun karakterine 8 stud'dan yakinsa yerlestirme REDDEDILIR ("Don't build on X's head!")
-    --   * Yapi merkezi kendi karakterinden en fazla 50 stud uzakta olabilir
-    --   * Baska yapi/kaynagin collisionBox'i ile cakisirsa reddedilir; spawn'a 100 stud'dan yakin olamaz
-    -- Bu yuzden duvar MERKEZI rakipten 9.2 stud uzaga konur (8'in uzerinde, tahmin hatasi payiyla).
-    -- Kayitlardan: Wood Wall ~33 uzun x 5.8 kalin, yapi zemine oturur (HRP'nin 3 stud alti),
-    -- sunucuda yapi koyma bekleme suresi ~0.3 sn (iki duvar arasi 0.34), paket gecikmesi ~ping+0.05 sn.
-    local PITCH_DUVAR, PITCH_MERKEZ = "Wood Wall", 9.2
-    local PITCH_MENZIL, PITCH_YERLESTIRME_MAX, PITCH_ARALIK = 35, 48, 0.34
+    -- ===== PITCH =====
+    -- OYUNUN KENDI KURALI (ReplicatedStorage.Modules.util.gameUtil):
+    --   * Yapinin PIVOT noktasi baska bir oyuncuya 8 stud'dan yakinsa yerlestirme reddedilir ("Don't build on X's head!")
+    --   * Yapi pivotu kendinden en fazla 50 stud uzakta olabilir; baska yapi collisionBox'i ile cakisamaz
+    -- COZUM: duvar rakibin YANINDA durur (yuzu ~1.3 stud) ama duvari uzunlugu boyunca kaydiririz: pivot 8.7+ stud uzakta,
+    -- rakip duvarin uzunlugunun icinde, kenara (kose) yakin kalir. Iki duvar rakibin onunde ve arkasinda, paralel.
+    -- Kayit: sunucuda yapi koyma bekleme suresi ~0.3 sn (iki duvar arasi 0.34). Paket gecikmesi ~ping+0.05 sn.
+    local PITCH_MENZIL, PITCH_YERLESTIRME_MAX, PITCH_ARALIK, PITCH_PIVOT_MIN = 35, 48, 0.34, 8.7
+
+    local duvarListe
+    local function duvarListeYukle()
+        if duvarListe then return duvarListe end
+        duvarListe = {}
+        pcall(function()
+            local data = require(ReplicatedStorage.Modules.data.itemData)
+            for k, v in pairs(data) do
+                if type(k) == "string" and type(v) == "table" and v.itemType == "building" and v.deployable
+                    and k:find("Wall") and not k:find("Rubble") and type(v.recipe) == "table" then
+                    table.insert(duvarListe, { ad = k, can = v.health or 0, recipe = v.recipe })
+                end
+            end
+            table.sort(duvarListe, function(x, y) return x.can > y.can end)
+        end)
+        if #duvarListe == 0 then duvarListe = { { ad = "Wood Wall", can = 200, recipe = { Log = 2 } } } end
+        return duvarListe
+    end
+
+    local function envMiktar(item)
+        local list = envList(); if not list then return nil end
+        local g = list:FindFirstChild(item)
+        if not g then return 0 end
+        return guiMiktarOku(g)
+    end
+
+    -- Auto: envanterde malzemesi KESIN yeten en guclu duvar (miktar okunamazsa o duvar atlanir); hicbiri olmazsa Wood Wall
+    local function pitchDuvarSec()
+        local liste = duvarListeYukle()
+        local sec = ayarlar.pitchDuvarTuru
+        if sec and sec ~= "Auto" then
+            for _, d in ipairs(liste) do if d.ad == sec then return sec end end
+        end
+        for _, d in ipairs(liste) do
+            local tamam = true
+            for malzeme, adet in pairs(d.recipe) do
+                local q = envMiktar(malzeme)
+                if q == nil or q < adet then tamam = false; break end
+            end
+            if tamam then return d.ad end
+        end
+        return "Wood Wall"
+    end
+
+    -- duvarin olculeri: oyunun sablonundan (ReplicatedStorage.Deployables) collisionBox'larin pivot'a gore kutusu
+    local geoOnbellek = {}
+    local function duvarOlcu(ad)
+        if geoOnbellek[ad] then return geoOnbellek[ad] end
+        local g = { ince = "Z", T = 5.8, L = 33, cx = 0, cz = 0 } -- varsayilan: Wood Wall (kayittan)
+        pcall(function()
+            local kl = ReplicatedStorage:FindFirstChild("Deployables")
+            local tmpl = kl and kl:FindFirstChild(ad)
+            if not tmpl then return end
+            local pivot = tmpl:GetPivot()
+            local minX, maxX, minZ, maxZ = math.huge, -math.huge, math.huge, -math.huge
+            local bulundu = false
+            local function ekle(part)
+                local cf = pivot:ToObjectSpace(part.CFrame)
+                local h = part.Size / 2
+                for sx = -1, 1, 2 do for sz = -1, 1, 2 do for sy = -1, 1, 2 do
+                    local p = cf * Vector3.new(h.X * sx, h.Y * sy, h.Z * sz)
+                    minX = math.min(minX, p.X); maxX = math.max(maxX, p.X)
+                    minZ = math.min(minZ, p.Z); maxZ = math.max(maxZ, p.Z)
+                end end end
+                bulundu = true
+            end
+            for _, d in ipairs(tmpl:GetDescendants()) do
+                if d:IsA("BasePart") and d.Name == "collisionBox" then ekle(d) end
+            end
+            if not bulundu then
+                for _, d in ipairs(tmpl:GetDescendants()) do
+                    if d:IsA("BasePart") and d.Name ~= "snapPoint" and d.Name ~= "Reference" then ekle(d) end
+                end
+            end
+            if not bulundu then return end
+            local dx, dz = maxX - minX, maxZ - minZ
+            g.cx, g.cz = (minX + maxX) / 2, (minZ + maxZ) / 2
+            if dz <= dx then g.ince, g.T, g.L = "Z", dz, dx else g.ince, g.T, g.L = "X", dx, dz end
+        end)
+        geoOnbellek[ad] = g
+        return g
+    end
 
     local function pitchHedefBul(hrp, char)
         local en, enM = nil, math.huge
@@ -892,43 +972,67 @@ do
         return en, enM
     end
 
-    local function pitchKonumlariUret(hedefRoot, yonSabit)
+    -- rakibin (paket varis aninda) tahmini konumu, hareket yonu ve yan yon
+    local function pitchDurum(hedefRoot, yonSabit, isaretSabit)
         local hp = hedefRoot.Position
         local vel = hedefRoot.AssemblyLinearVelocity
         local hiz = Vector3.new(vel.X, 0, vel.Z)
         local ping = 0
         pcall(function() ping = player:GetNetworkPing() end)
         local ileri = math.clamp(ping + 0.05, 0, 0.35)
-        local tahmin = Vector3.new(hp.X + hiz.X * ileri, hp.Y - 3, hp.Z + hiz.Z * ileri)
-        local yon
-        if yonSabit then
-            yon = yonSabit
-        elseif hiz.Magnitude > 2 then
-            yon = hiz.Unit
-        else
-            local l = hedefRoot.CFrame.LookVector
-            yon = Vector3.new(l.X, 0, l.Z)
-            yon = yon.Magnitude > 0.01 and yon.Unit or Vector3.new(0, 0, -1)
+        local tahmin = Vector3.new(hp.X + hiz.X * ileri, hp.Y - 3, hp.Z + hiz.Z * ileri) -- yapi zemine oturur
+        local yon = yonSabit
+        if not yon then
+            if hiz.Magnitude > 2 then
+                yon = hiz.Unit
+            else
+                local l = hedefRoot.CFrame.LookVector
+                yon = Vector3.new(l.X, 0, l.Z)
+                yon = yon.Magnitude > 0.01 and yon.Unit or Vector3.new(0, 0, -1)
+            end
         end
-        local o = PITCH_MERKEZ
-        return { tahmin + yon * o, tahmin - yon * o }, tahmin, yon  -- once on, sonra arka
+        local sag = Vector3.new(-yon.Z, 0, yon.X)
+        local isaret = isaretSabit
+        if not isaret then isaret = (hiz:Dot(sag) >= 0) and 1 or -1 end -- duvari rakibin yanal gittigi tarafa dogru kaydir
+        return tahmin, yon, sag, isaret
+    end
+
+    -- taraf = +1 (rakibin onu) / -1 (arkasi); duvar yuzu rakibe ~1.3 stud, uzunlugu boyunca kaydirilmis
+    local function duvarCF(geo, tahmin, yon, sag, isaret, taraf)
+        local rot = CFrame.lookAt(Vector3.zero, yon) -- ince eksen (Z) hareket yonunde
+        if geo.ince == "X" then rot = rot * CFrame.Angles(0, math.pi / 2, 0) end
+        local a = geo.T / 2 + 1.3
+        local off = rot:VectorToWorldSpace(Vector3.new(geo.cx, 0, geo.cz)) -- kutu merkezi - pivot
+        local smax = math.max(geo.L / 2 - 3, 0)
+        local s = math.sqrt(math.max(PITCH_PIVOT_MIN ^ 2 - a ^ 2, 0))
+        local pos
+        while true do
+            local C = tahmin + yon * (a * taraf) + sag * (isaret * s)
+            pos = C - off
+            local d = Vector3.new(pos.X - tahmin.X, 0, pos.Z - tahmin.Z).Magnitude
+            if d >= PITCH_PIVOT_MIN or s >= smax then break end
+            s = s + 0.5
+        end
+        return CFrame.new(pos) * rot
     end
 
     -- bir pitch dalgasi: on duvar, 0.34 sn bekle, rakibi yeniden oku, arka duvar
     local function pitchDalgasi(hedefRoot)
-        local konumlar, merkez, yon = pitchKonumlariUret(hedefRoot)
+        local ad = pitchDuvarSec()
+        local geo = duvarOlcu(ad)
+        local tahmin, yon, sag, isaret = pitchDurum(hedefRoot)
         local gonderilen = 0
         for i = 1, 2 do
             if not scriptCalisiyor then break end
             if i > 1 then
                 task.wait(PITCH_ARALIK)
                 if not hedefRoot.Parent then break end
-                konumlar, merkez = pitchKonumlariUret(hedefRoot, yon)
+                tahmin, yon, sag, isaret = pitchDurum(hedefRoot, yon, isaret)
             end
-            local k = konumlar[i]
+            local cf = duvarCF(geo, tahmin, yon, sag, isaret, i == 1 and 1 or -1)
             local mr = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-            if mr and (k - mr.Position).Magnitude <= PITCH_YERLESTIRME_MAX then
-                local ok = pcall(function() packets.PlaceStructure.send({ cframe = CFrame.lookAt(k, merkez), buildingName = PITCH_DUVAR }) end)
+            if mr and (cf.Position - mr.Position).Magnitude <= PITCH_YERLESTIRME_MAX then
+                local ok = pcall(function() packets.PlaceStructure.send({ cframe = cf, buildingName = ad }) end)
                 if ok then gonderilen = gonderilen + 1 end
             end
         end
@@ -941,7 +1045,7 @@ do
         if not hrp or not hum or hum.Health <= 0 then return end
         local hedefRoot, hedefMesafe = pitchHedefBul(hrp, char)
         if not hedefRoot then bildir("Yakin dusman yok", "hata"); return end
-        bildir("Pitch atildi! (" .. math.floor(hedefMesafe) .. "m)", "basari")
+        bildir("Pitch: " .. pitchDuvarSec() .. " (" .. math.floor(hedefMesafe) .. " stud)", "basari")
         task.spawn(function() pcall(pitchDalgasi, hedefRoot) end)
     end
 
@@ -1008,6 +1112,10 @@ do
         end)
     end
     
+
+    local duvarSecenekleri = { "Auto" }
+    for _, d in ipairs(duvarListeYukle()) do table.insert(duvarSecenekleri, d.ad) end
+    seciciEkle(2, 130, "Duvar", "pitchDuvarTuru", duvarSecenekleri)
 
     local pitchKeyHolder = Instance.new("Frame", pages.Combat)
     pitchKeyHolder.Size = UDim2.new(0.49, 0, 0, 26); pitchKeyHolder.Position = UDim2.new(0, 0, 0, 162)
