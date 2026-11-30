@@ -896,7 +896,7 @@ do
         return guiMiktarOku(g)
     end
 
-    -- Auto: envanterde malzemesi KESIN yeten en guclu duvar (miktar okunamazsa o duvar atlanir); hicbiri olmazsa Wood Wall
+    -- Auto: envanterde malzemesi IKI duvara KESIN yeten en guclu duvar (miktar okunamazsa o duvar atlanir); hicbiri olmazsa Wood Wall
     local function pitchDuvarSec()
         local liste = duvarListeYukle()
         local sec = ayarlar.pitchDuvarTuru
@@ -907,7 +907,7 @@ do
             local tamam = true
             for malzeme, adet in pairs(d.recipe) do
                 local q = envMiktar(malzeme)
-                if q == nil or q < adet then tamam = false; break end
+                if q == nil or q < adet * 2 then tamam = false; break end -- iki duvar icin yeterli malzeme sart
             end
             if tamam then return d.ad end
         end
