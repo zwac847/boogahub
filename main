@@ -1001,7 +1001,7 @@ do
     local function duvarCF(geo, tahmin, yon, sag, isaret, taraf)
         local rot = CFrame.lookAt(Vector3.zero, yon) -- ince eksen (Z) hareket yonunde
         if geo.ince == "X" then rot = rot * CFrame.Angles(0, math.pi / 2, 0) end
-        local a = geo.T / 2 + 0.7
+        local a = geo.T / 2 + 0.4
         local off = rot:VectorToWorldSpace(Vector3.new(geo.cx, 0, geo.cz)) -- kutu merkezi - pivot
         local smax = math.max(geo.L / 2 - 3, 0)
         local s = math.sqrt(math.max(PITCH_PIVOT_MIN ^ 2 - a ^ 2, 0))
