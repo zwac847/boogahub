@@ -862,17 +862,29 @@ do
         return "Wood Wall"
     end
 
-    -- ULTRARAPID DİP DİBE PITCH MANTIĞI (ÖNCE ARKA -> ÖN -> SAĞ -> SOL)
+    -- ===== PITCH (SABIT AYAR, KAYITLARDAN) =====
+    -- Wood Wall: ~33 uzun x 5.8 kalin. Yapi zemine oturur (rakip HRP'sinin 3 stud alti).
+    -- Sunucuda yapi koyma bekleme suresi ~0.3 sn: iki duvar arasi 0.34 sn. Paket gecikmesi ~ping+0.05 sn.
+    local PITCH_DUVAR, PITCH_KALINLIK, PITCH_KENAR = "Wood Wall", 5.8, 1.2
+    local PITCH_MENZIL, PITCH_YERLESTIRME_MAX, PITCH_ARALIK = 17, 19.5, 0.34
+
     local function pitchHedefBul(hrp, char)
-        local hedefRoot, hedefMesafe = nil, math.huge
-        local pf = workspace:FindFirstChild("Players")
-        if pf then for _, e in ipairs(pf:GetChildren()) do
-            if e ~= char and not tribeUyesiMi(e) then
-                local r = e:FindFirstChild("HumanoidRootPart")
-                if r then local m = (r.Position - hrp.Position).Magnitude; if m < hedefMesafe and m <= ayarlar.pitchMenzil then hedefMesafe = m; hedefRoot = r end end
+        local en, enM = nil, math.huge
+        for _, p in ipairs(Players:GetPlayers()) do
+            local c = p.Character
+            if p ~= player and c then
+                local r = c:FindFirstChild("HumanoidRootPart"); local h = c:FindFirstChildOfClass("Humanoid")
+                if r and h and h.Health > 0 then
+                    local m = (r.Position - hrp.Position).Magnitude
+                    if m < enM and m <= PITCH_MENZIL then
+                        local dost = false
+                        pcall(function() dost = tribeUyesiMi(c) end)
+                        if not dost then en, enM = r, m end
+                    end
+                end
             end
-        end end
-        return hedefRoot, hedefMesafe
+        end
+        return en, enM
     end
 
     local function pitchKonumlariUret(hedefRoot, yonSabit)
@@ -881,9 +893,8 @@ do
         local hiz = Vector3.new(vel.X, 0, vel.Z)
         local ping = 0
         pcall(function() ping = player:GetNetworkPing() end)
-        -- hedef hareket ediyorsa, paketin sunucuya ulasacagi ana gore ilerideki konumu tahmin et
-        local ileri = math.clamp(ping + (ayarlar.pitchOngoru or 0.05), 0, 0.35)
-        local tahmin = Vector3.new(hp.X + hiz.X * ileri, hp.Y - 3, hp.Z + hiz.Z * ileri) -- yapi zemine oturur (HRP'nin 3 stud alti)
+        local ileri = math.clamp(ping + 0.05, 0, 0.35)
+        local tahmin = Vector3.new(hp.X + hiz.X * ileri, hp.Y - 3, hp.Z + hiz.Z * ileri)
         local yon
         if yonSabit then
             yon = yonSabit
@@ -894,38 +905,29 @@ do
             yon = Vector3.new(l.X, 0, l.Z)
             yon = yon.Magnitude > 0.01 and yon.Unit or Vector3.new(0, 0, -1)
         end
-        local sag = Vector3.new(-yon.Z, 0, yon.X)
-        -- kayitlardan: duvar kalinligi (bakis yonunde): Wood ~5.8, Crystal ~3.5, Iron ~3. Duvar yuzu rakibe ~1.2 stud kalsin
-        local kalinlik = ({ ["Wood Wall"] = 5.8, ["Crystal Wall"] = 3.5, ["Iron Wall"] = 3.0 })[enIyiDuvarBul()] or 5.8
-        local o = kalinlik / 2 + (ayarlar.pitchKenar or 1.2)
-        -- once gittigi yonun onu (koşarken duvara carpsin), sonra yanlar, en son arka
-        local konumlar = { tahmin + yon * o, tahmin - yon * o } -- duvarlar ~28 stud genis: yanlar birbirine girer, sadece on+arka
-        return konumlar, tahmin, yon
+        local o = PITCH_KALINLIK / 2 + PITCH_KENAR
+        return { tahmin + yon * o, tahmin - yon * o }, tahmin, yon  -- once on, sonra arka
     end
 
-    -- KAYITTAN: sunucuda yapi yerlestirme bekleme suresi var (~0.3 sn). Bu surede gelen ikinci paket sessizce reddediliyor.
-    -- Bu yuzden iki duvar arasi >= 0.34 sn; ikinci duvar icin rakibin konumu yeniden okunur.
-    local PITCH_MIN_ARALIK = 0.34
-    local function pitchYerlestir(konumlar, hpCenter, hedefRoot, yon)
-        local hd = enIyiDuvarBul()
-        for i, k in ipairs(konumlar) do
+    -- bir pitch dalgasi: on duvar, 0.34 sn bekle, rakibi yeniden oku, arka duvar
+    local function pitchDalgasi(hedefRoot)
+        local konumlar, merkez, yon = pitchKonumlariUret(hedefRoot)
+        local gonderilen = 0
+        for i = 1, 2 do
             if not scriptCalisiyor then break end
-            if i > 1 and hedefRoot and hedefRoot.Parent then
-                local yeni, yeniMerkez = pitchKonumlariUret(hedefRoot, yon)
-                k = yeni[i]; hpCenter = yeniMerkez
+            if i > 1 then
+                task.wait(PITCH_ARALIK)
+                if not hedefRoot.Parent then break end
+                konumlar, merkez = pitchKonumlariUret(hedefRoot, yon)
             end
-            local cf = CFrame.lookAt(k, hpCenter)
+            local k = konumlar[i]
             local mr = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-            if mr and (k - mr.Position).Magnitude > 19.5 then continue end
-            pcall(function() packets.PlaceStructure.send({ cframe = cf, buildingName = hd }) end)
-            if i < #konumlar then task.wait(math.max(ayarlar.pitchAralik or 0, PITCH_MIN_ARALIK)) end
+            if mr and (k - mr.Position).Magnitude <= PITCH_YERLESTIRME_MAX then
+                local ok = pcall(function() packets.PlaceStructure.send({ cframe = CFrame.lookAt(k, merkez), buildingName = PITCH_DUVAR }) end)
+                if ok then gonderilen = gonderilen + 1 end
+            end
         end
-    end
-
-    local function pitchSikistirKill()
-        if ayarlar.pitchSikistiriciKill and ayarlar.killauraAktif then
-            ayarlar.killauraMenzil = math.max(ayarlar.killauraMenzil, ayarlar.pitchBosluk + 4)
-        end
+        return gonderilen
     end
 
     local function pitchTetikle()
@@ -934,13 +936,8 @@ do
         if not hrp or not hum or hum.Health <= 0 then return end
         local hedefRoot, hedefMesafe = pitchHedefBul(hrp, char)
         if not hedefRoot then bildir("Yakin dusman yok", "hata"); return end
-        
         bildir("Pitch atildi! (" .. math.floor(hedefMesafe) .. "m)", "basari")
-        local konumlar, hpCenter, yon = pitchKonumlariUret(hedefRoot)
-        task.spawn(function()
-            pitchYerlestir(konumlar, hpCenter, hedefRoot, yon)
-            pitchSikistirKill()
-        end)
+        task.spawn(function() pcall(pitchDalgasi, hedefRoot) end)
     end
 
     -- KILLAURA LOKAL ANİMASYON OYNATICI
@@ -990,7 +987,6 @@ do
     toggleEkle(pages.Combat, 1, 98, "TRIBE FILTRE", "tribeKontrol")
     toggleEkle(pages.Combat, 1, 130, "AUTO-PITCH", "autoPitch", function(v)
         if v then tribeDinleBaslat() end
-        if v and ayarlar.pitchSikistiriciKill then ayarlar.killauraAktif = true; for _, fn in ipairs(uiSenkron) do fn() end end
     end)
 
     local function seciciEkle(sutun, yPos, etiket, anahtar, secenekler)
@@ -1007,14 +1003,9 @@ do
         end)
     end
     
-    seciciEkle(2, 130, "Duvar", "pitchDuvarTuru", { "Auto", "Emerald Wall", "Magnetite Wall", "Crystal Wall", "Obsidian Wall", "Adurite Wall", "Iron Wall", "Stone Wall", "Ice Wall", "Wood Wall" })
-    inputEkle(pages.Combat, 1, 162, "Mesafe (Stud):", "pitchBosluk", false, 1.5, 6)
-    inputEkle(pages.Combat, 2, 162, "Gecikme (sn):", "pitchAralik", false, 0, 1)
-    toggleEkle(pages.Combat, 1, 194, "SIKISTIR+KILL", "pitchSikistiriciKill")
-    inputEkle(pages.Combat, 2, 194, "Pitch Menzil:", "pitchMenzil", false, 5, 100)
 
     local pitchKeyHolder = Instance.new("Frame", pages.Combat)
-    pitchKeyHolder.Size = UDim2.new(0.49, 0, 0, 26); pitchKeyHolder.Position = UDim2.new(0, 0, 0, 226)
+    pitchKeyHolder.Size = UDim2.new(0.49, 0, 0, 26); pitchKeyHolder.Position = UDim2.new(0, 0, 0, 162)
     pitchKeyHolder.BackgroundColor3 = TEMA.ustBar
     Instance.new("UICorner", pitchKeyHolder).CornerRadius = UDim.new(0, 5)
     local pitchKeyLbl = Instance.new("TextLabel", pitchKeyHolder)
@@ -1101,20 +1092,20 @@ do
         end
     end)
 
-    -- AUTO-PITCH DÖNGÜSÜ
+    -- AUTO-PITCH DÖNGÜSÜ (hata olsa bile dongu olmez)
     task.spawn(function()
         while scriptCalisiyor do
-            if not ayarlar.autoPitch then task.wait(0.2); continue end
-            local char = player.Character; local hrp = char and char:FindFirstChild("HumanoidRootPart"); local hum = char and char:FindFirstChildOfClass("Humanoid")
-            if not hrp or not hum or hum.Health <= 0 then task.wait(0.2); continue end
-            
-            local hedefRoot = pitchHedefBul(hrp, char)
-            if not hedefRoot then task.wait(0.15); continue end
-            
-            local konumlar, hpCenter, yon = pitchKonumlariUret(hedefRoot)
-            pitchYerlestir(konumlar, hpCenter, hedefRoot, yon)
-            pitchSikistirKill()
-            task.wait(0.5) -- ust uste binen duvarlar reddediliyor, bekle
+            if not ayarlar.autoPitch then
+                task.wait(0.2)
+            else
+                pcall(function()
+                    local char = player.Character; local hrp = char and char:FindFirstChild("HumanoidRootPart"); local hum = char and char:FindFirstChildOfClass("Humanoid")
+                    if not hrp or not hum or hum.Health <= 0 then return end
+                    local hedefRoot = pitchHedefBul(hrp, char)
+                    if hedefRoot then pitchDalgasi(hedefRoot) end
+                end)
+                task.wait(0.5)
+            end
         end
     end)
 
