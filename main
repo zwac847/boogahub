@@ -864,7 +864,7 @@ do
 
     -- ===== PITCH =====
     -- OYUNUN KENDI KURALI (ReplicatedStorage.Modules.util.gameUtil):
-    --   * Yapinin PIVOT noktasi baska bir oyuncuya 8 stud'dan yakinsa yerlestirme reddedilir ("Don't build on X's head!")
+    --   * Yapinin PIVOT noktasi baska bir oyuncuya (3 BOYUTLU) 8 stud'dan yakinsa yerlestirme reddedilir ("Don't build on X's head!")
     --   * Yapi pivotu kendinden en fazla 50 stud uzakta olabilir; baska yapi collisionBox'i ile cakisamaz
     -- COZUM: duvar rakibin YANINDA durur (yuzu ~1.3 stud) ama duvari uzunlugu boyunca kaydiririz: pivot 8.7+ stud uzakta,
     -- rakip duvarin uzunlugunun icinde, kenara (kose) yakin kalir. Iki duvar rakibin onunde ve arkasinda, paralel.
@@ -918,7 +918,7 @@ do
     local geoOnbellek = {}
     local function duvarOlcu(ad)
         if geoOnbellek[ad] then return geoOnbellek[ad] end
-        local g = { ince = "Z", T = 5.8, L = 33, cx = 0, cz = 0 } -- varsayilan: Wood Wall (kayittan)
+        local g = { ince = "Z", T = 5.8, L = 33, cx = 0, cz = 0, ust = 6.5 } -- varsayilan: Wood Wall (kayittan)
         pcall(function()
             local kl = ReplicatedStorage:FindFirstChild("Deployables")
             local tmpl = kl and kl:FindFirstChild(ad)
@@ -926,6 +926,7 @@ do
             local pivot = tmpl:GetPivot()
             local minX, maxX, minZ, maxZ = math.huge, -math.huge, math.huge, -math.huge
             local bulundu = false
+            local ust = -math.huge
             local function ekle(part)
                 local cf = pivot:ToObjectSpace(part.CFrame)
                 local h = part.Size / 2
@@ -933,6 +934,7 @@ do
                     local p = cf * Vector3.new(h.X * sx, h.Y * sy, h.Z * sz)
                     minX = math.min(minX, p.X); maxX = math.max(maxX, p.X)
                     minZ = math.min(minZ, p.Z); maxZ = math.max(maxZ, p.Z)
+                    ust = math.max(ust, p.Y)
                 end end end
                 bulundu = true
             end
@@ -947,6 +949,7 @@ do
             if not bulundu then return end
             local dx, dz = maxX - minX, maxZ - minZ
             g.cx, g.cz = (minX + maxX) / 2, (minZ + maxZ) / 2
+            g.ust = ust
             if dz <= dx then g.ince, g.T, g.L = "Z", dz, dx else g.ince, g.T, g.L = "X", dx, dz end
         end)
         geoOnbellek[ad] = g
@@ -980,7 +983,7 @@ do
         local ping = 0
         pcall(function() ping = player:GetNetworkPing() end)
         local ileri = math.clamp(ping + 0.05, 0, 0.35)
-        local tahmin = Vector3.new(hp.X + hiz.X * ileri, hp.Y - 3, hp.Z + hiz.Z * ileri) -- yapi zemine oturur
+        local tahmin = Vector3.new(hp.X + hiz.X * ileri, hp.Y, hp.Z + hiz.Z * ileri) -- Y = rakibin HRP seviyesi
         local yon = yonSabit
         if not yon then
             if hiz.Magnitude > 2 then
@@ -997,22 +1000,28 @@ do
         return tahmin, yon, sag, isaret
     end
 
-    -- taraf = +1 (rakibin onu) / -1 (arkasi); duvar yuzu rakibe ~1.3 stud, uzunlugu boyunca kaydirilmis
+    -- GERCEK PITCH VERISINDEN (Razukennnn'daki iki Magnetite duvar): duvarlar rakibe yuzu bitisik (dik ~1.5-2.2),
+    -- uzunluk boyunca ~6 kaydirilmis ve pivotlari rakibin HRP'sinin 5-6 stud ALTINA gomulmus. Yani oyunun "8 stud" kurali
+    -- 3 BOYUTLU mesafe: pivot asagi indikce yatay mesafe kisalabiliyor. Duvarin ustu hala rakibin belinin ustunde kalir.
+    -- taraf = +1 (rakibin onu) / -1 (arkasi)
     local function duvarCF(geo, tahmin, yon, sag, isaret, taraf)
         local rot = CFrame.lookAt(Vector3.zero, yon) -- ince eksen (Z) hareket yonunde
         if geo.ince == "X" then rot = rot * CFrame.Angles(0, math.pi / 2, 0) end
-        local a = geo.T / 2 + 1.3
+        local a = geo.T / 2 + 0.6                                  -- duvar yuzu rakibe cok yakin
+        local dv = math.clamp((geo.ust or 6.5) - 0.8, 3, 5.8)       -- pivot rakibin HRP'sinin bu kadar altinda
+        local hmin = math.sqrt(math.max(PITCH_PIVOT_MIN ^ 2 - dv ^ 2, 0)) -- gereken YATAY pivot mesafesi
         local off = rot:VectorToWorldSpace(Vector3.new(geo.cx, 0, geo.cz)) -- kutu merkezi - pivot
         local smax = math.max(geo.L / 2 - 3, 0)
-        local s = math.sqrt(math.max(PITCH_PIVOT_MIN ^ 2 - a ^ 2, 0))
+        local s = math.sqrt(math.max(hmin ^ 2 - a ^ 2, 0))
         local pos
         while true do
             local C = tahmin + yon * (a * taraf) + sag * (isaret * s)
             pos = C - off
             local d = Vector3.new(pos.X - tahmin.X, 0, pos.Z - tahmin.Z).Magnitude
-            if d >= PITCH_PIVOT_MIN or s >= smax then break end
+            if d >= hmin or s >= smax then break end
             s = s + 0.5
         end
+        pos = Vector3.new(pos.X, tahmin.Y - dv, pos.Z)
         return CFrame.new(pos) * rot
     end
 
