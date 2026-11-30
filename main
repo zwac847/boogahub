@@ -862,11 +862,16 @@ do
         return "Wood Wall"
     end
 
-    -- ===== PITCH (SABIT AYAR, KAYITLARDAN) =====
-    -- Wood Wall: ~33 uzun x 5.8 kalin. Yapi zemine oturur (rakip HRP'sinin 3 stud alti).
-    -- Sunucuda yapi koyma bekleme suresi ~0.3 sn: iki duvar arasi 0.34 sn. Paket gecikmesi ~ping+0.05 sn.
-    local PITCH_DUVAR, PITCH_KALINLIK, PITCH_KENAR = "Wood Wall", 5.8, 1.2
-    local PITCH_MENZIL, PITCH_YERLESTIRME_MAX, PITCH_ARALIK = 17, 19.5, 0.34
+    -- ===== PITCH (SABIT AYAR) =====
+    -- OYUNUN KENDI KURALI (ReplicatedStorage.Modules.util.gameUtil, placement kontrolu):
+    --   * Yapinin MERKEZI baska bir oyuncunun karakterine 8 stud'dan yakinsa yerlestirme REDDEDILIR ("Don't build on X's head!")
+    --   * Yapi merkezi kendi karakterinden en fazla 50 stud uzakta olabilir
+    --   * Baska yapi/kaynagin collisionBox'i ile cakisirsa reddedilir; spawn'a 100 stud'dan yakin olamaz
+    -- Bu yuzden duvar MERKEZI rakipten 9.2 stud uzaga konur (8'in uzerinde, tahmin hatasi payiyla).
+    -- Kayitlardan: Wood Wall ~33 uzun x 5.8 kalin, yapi zemine oturur (HRP'nin 3 stud alti),
+    -- sunucuda yapi koyma bekleme suresi ~0.3 sn (iki duvar arasi 0.34), paket gecikmesi ~ping+0.05 sn.
+    local PITCH_DUVAR, PITCH_MERKEZ = "Wood Wall", 9.2
+    local PITCH_MENZIL, PITCH_YERLESTIRME_MAX, PITCH_ARALIK = 35, 48, 0.34
 
     local function pitchHedefBul(hrp, char)
         local en, enM = nil, math.huge
@@ -905,7 +910,7 @@ do
             yon = Vector3.new(l.X, 0, l.Z)
             yon = yon.Magnitude > 0.01 and yon.Unit or Vector3.new(0, 0, -1)
         end
-        local o = PITCH_KALINLIK / 2 + PITCH_KENAR
+        local o = PITCH_MERKEZ
         return { tahmin + yon * o, tahmin - yon * o }, tahmin, yon  -- once on, sonra arka
     end
 
@@ -1104,7 +1109,7 @@ do
                     local hedefRoot = pitchHedefBul(hrp, char)
                     if hedefRoot then pitchDalgasi(hedefRoot) end
                 end)
-                task.wait(0.5)
+                task.wait(1.0)
             end
         end
     end)
