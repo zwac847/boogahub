@@ -76,7 +76,8 @@ local ayarlar = {
     pitchMenzil = 16, pitchInsanGibi = false, pitchSikistiriciKill = true, pitchTusu = Enum.KeyCode.G, tribeKontrol = true,
     marketSniper = false, marketOtoAl = false, marketEsik = 50, marketTaramaAralik = 8,
     marketMaxFiyat = 100000, marketMaxAdet = 1, marketListingType = 1, marketTakipListesi = {},
-    marketSafeMod = true, marketFullTarama = false, marketFullMaxItem = 50
+    marketSafeMod = true, marketFullTarama = false, marketFullMaxItem = 50,
+    eventEsp = false, eventYuru = false, eventMenzil = 800, autoBolt = false, boltCan = 40, boltMenzil = 60, yayAim = false, yayMenzil = 150
 }
 
 -- AÇLIK TAKİBİ
@@ -502,7 +503,7 @@ local function sekmeSec(secilen)
     end
 end
 
-local sekmeAdlari = {"Eat", "Pickup", "Visuals", "Combat", "Path", "Market", "Ayarlar", "Config"}
+local sekmeAdlari = {"Eat", "Pickup", "Visuals", "Combat", "Path", "Event", "Market", "Ayarlar", "Config"}
 for i, ad in ipairs(sekmeAdlari) do
     local btn = Instance.new("TextButton", tabBar)
     btn.Size = UDim2.new(1/#sekmeAdlari, -4, 1, 0)
@@ -1622,6 +1623,7 @@ local function configYukle(ad)
         end
     end
     ayarlar.pathAktif = false; ayarlar.autoClickAktif = false; ayarlar.killauraAktif = false; ayarlar.autoPitch = false
+    ayarlar.eventYuru = false; ayarlar.autoBolt = false; ayarlar.yayAim = false
     if veri.seciliItemler then
         for k, v in pairs(veri.seciliItemler) do
             seciliItemler[k] = v
@@ -1632,6 +1634,248 @@ local function configYukle(ad)
     for _, fn in ipairs(uiSenkron) do fn() end
     for _, fn in ipairs(ekHooks) do pcall(fn) end
     espTemizleHepsi(); espGuncelle()
+end
+
+-- ===== EVENT (Noel): ESP, oto yuru, auto bolt, yay aim =====
+do
+    local RS = ReplicatedStorage
+    local UIS = UserInputService
+    local gameUtil, itemData, toolbar, oyunFn
+    pcall(function() gameUtil = require(RS.Modules.util.gameUtil) end)
+    pcall(function() itemData = require(RS.Modules.data.itemData) end)
+    pcall(function() toolbar = require(RS.Game.toolbar) end)
+    pcall(function() oyunFn = require(RS.Game.functions) end)
+    local espGui = Instance.new("ScreenGui"); espGui.Name = "BoogaEventEsp"; espGui.ResetOnSpawn = false
+    pcall(function() espGui.Parent = (gethui and gethui()) or game:GetService("CoreGui") end)
+    if not espGui.Parent then espGui.Parent = player:WaitForChild("PlayerGui") end
+    local eventDurumLabel = Instance.new("TextLabel", pages.Event)
+    eventDurumLabel.Size = UDim2.new(1, 0, 0, 22); eventDurumLabel.Position = UDim2.new(0, 0, 0, 226)
+    eventDurumLabel.BackgroundTransparency = 1; eventDurumLabel.TextColor3 = TEMA.altYazi
+    eventDurumLabel.Font = Enum.Font.Code; eventDurumLabel.TextSize = 10; eventDurumLabel.TextWrapped = true
+    eventDurumLabel.Text = "Auto Bolt icin buyu Energy Bolt secili olmali."
+    local function eventDurum(s) eventDurumLabel.Text = s end
+    -- ===== YARDIMCILAR =====
+    local function eBenimRoot() local c = player.Character; return c and c:FindFirstChild("HumanoidRootPart") end
+    local function takim(p)
+        local v
+        pcall(function() v = p:GetAttribute("team") end)
+        if v == nil then pcall(function() local o = p:FindFirstChild("team"); v = o and o.Value end) end
+        return v
+    end
+    local function dostMu(p)
+        local a, b = takim(player), takim(p)
+        return a ~= nil and a ~= "NoTribe" and a == b
+    end
+    local function konum(obj)
+        if obj:IsA("Model") then return obj:GetPivot().Position end
+        return obj.Position
+    end
+    local function adPart(obj)
+        if obj:IsA("BasePart") then return obj end
+        return obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
+    end
+
+    -- en yakin yasayan dusman (menzil icinde)
+    local function enYakinDusman(menzil)
+        local mr = eBenimRoot(); if not mr then return nil end
+        local en, enM = nil, menzil
+        for _, p in ipairs(Players:GetPlayers()) do
+            local c = p ~= player and p.Character
+            if c then
+                local r = c:FindFirstChild("HumanoidRootPart"); local h = c:FindFirstChildOfClass("Humanoid")
+                if r and h and h.Health > 0 and not dostMu(p) then
+                    local m = (r.Position - mr.Position).Magnitude
+                    if m < enM then en, enM = p, m end
+                end
+            end
+        end
+        return en, enM
+    end
+
+    -- ===== 1) EVENT ESP + 2) OTO YURU =====
+    local KLASORLER = { "Presents", "Meteors" }
+    local function etkinlikler()
+        local out = {}
+        for _, n in ipairs(KLASORLER) do
+            local f = workspace:FindFirstChild(n)
+            if f then
+                for _, c in ipairs(f:GetChildren()) do
+                    if c:IsA("Model") or c:IsA("BasePart") then table.insert(out, { obj = c, ad = n }) end
+                end
+            end
+        end
+        for _, c in ipairs(workspace:GetChildren()) do
+            if (c:IsA("Model") or c:IsA("BasePart")) and not c:FindFirstChildOfClass("Humanoid") then
+                local nm = c.Name:lower()
+                if nm:find("chest") or nm:find("present") or nm:find("gift") then table.insert(out, { obj = c, ad = c.Name }) end
+            end
+        end
+        return out
+    end
+
+    local espNesne = {}
+    local function espTemizle()
+        for o, e in pairs(espNesne) do pcall(function() e.hl:Destroy(); e.bb:Destroy() end); espNesne[o] = nil end
+    end
+    local function espGuncelle()
+        if not ayarlar.eventEsp then espTemizle(); return end
+        local mr = eBenimRoot()
+        local canli = {}
+        for _, e in ipairs(etkinlikler()) do
+            local o = e.obj
+            canli[o] = true
+            local d = e.ad
+            if not espNesne[o] then
+                local part = adPart(o)
+                if part then
+                    local hl = Instance.new("Highlight"); hl.FillColor = Color3.fromRGB(255, 215, 0); hl.OutlineColor = Color3.new(1, 1, 1)
+                    hl.FillTransparency = 0.6; hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop; hl.Adornee = o; hl.Parent = espGui
+                    local bb = Instance.new("BillboardGui"); bb.Size = UDim2.new(0, 120, 0, 20); bb.AlwaysOnTop = true
+                    bb.StudsOffset = Vector3.new(0, 4, 0); bb.Adornee = part; bb.Parent = espGui
+                    local l = Instance.new("TextLabel", bb); l.Size = UDim2.new(1, 0, 1, 0); l.BackgroundTransparency = 1
+                    l.TextColor3 = Color3.fromRGB(255, 225, 90); l.TextStrokeTransparency = 0.4; l.Font = Enum.Font.GothamBold; l.TextSize = 12
+                    espNesne[o] = { hl = hl, bb = bb, lbl = l, ad = d }
+                end
+            end
+            local n = espNesne[o]
+            if n and mr then
+                local ok, m = pcall(function() return (konum(o) - mr.Position).Magnitude end)
+                if ok then n.lbl.Text = string.format("%s %dm", n.ad, math.floor(m)) end
+            end
+        end
+        for o, n in pairs(espNesne) do
+            if not canli[o] or not o.Parent then pcall(function() n.hl:Destroy(); n.bb:Destroy() end); espNesne[o] = nil end
+        end
+    end
+    task.spawn(function()
+        while scriptCalisiyor do task.wait(0.7); pcall(espGuncelle) end
+    end)
+
+    task.spawn(function()
+        local sonPos, sonT = nil, 0
+        while scriptCalisiyor do
+            task.wait(0.4)
+            if ayarlar.eventYuru then
+                pcall(function()
+                    local c = player.Character
+                    local hum = c and c:FindFirstChildOfClass("Humanoid"); local mr = eBenimRoot()
+                    if not hum or not mr or hum.Health <= 0 then return end
+                    local best, bm = nil, ayarlar.eventMenzil
+                    for _, e in ipairs(etkinlikler()) do
+                        local ok, p = pcall(konum, e.obj)
+                        if ok then
+                            local m = (p - mr.Position).Magnitude
+                            if m < bm then best, bm = p, m end
+                        end
+                    end
+                    if not best then eventDurum("Yuru: event objesi yok"); return end
+                    hum:MoveTo(best)
+                    eventDurum(string.format("Yuruyor: %dm", math.floor(bm)))
+                    if os.clock() - sonT > 1.2 then
+                        if sonPos and (mr.Position - sonPos).Magnitude < 1 then hum.Jump = true end
+                        sonPos = mr.Position; sonT = os.clock()
+                    end
+                end)
+            end
+        end
+    end)
+
+    -- ===== 3) AUTO BOLT =====
+    local sonBolt = 0
+    task.spawn(function()
+        local uyarildi = false
+        while scriptCalisiyor do
+            task.wait(0.15)
+            if ayarlar.autoBolt then
+                pcall(function()
+                    if not (packets and packets.VoodooSpell and gameUtil and gameUtil.Data and itemData) then return end
+                    local sp = gameUtil.Data.spell
+                    if sp ~= "Energy Bolt" then
+                        if not uyarildi then eventDurum("Auto Bolt: secili buyu Energy Bolt degil"); uyarildi = true end
+                        return
+                    end
+                    uyarildi = false
+                    local maliyet = (itemData[sp] and itemData[sp].voodooCost) or 30
+                    if (gameUtil.Data.voodoo or 0) < maliyet then return end
+                    if os.clock() - sonBolt < 1.5 then return end
+                    local mr = eBenimRoot(); if not mr then return end
+                    local p = enYakinDusman(ayarlar.boltMenzil)
+                    local c = p and p.Character
+                    local h = c and c:FindFirstChildOfClass("Humanoid"); local r = c and c:FindFirstChild("HumanoidRootPart")
+                    if not h or not r then return end
+                    if h.Health / math.max(h.MaxHealth, 1) * 100 > ayarlar.boltCan then return end
+                    local ping = 0
+                    pcall(function() ping = player:GetNetworkPing() end)
+                    local v = r.AssemblyLinearVelocity
+                    local hedef = r.Position + Vector3.new(v.X, 0, v.Z) * math.clamp(ping + 0.1, 0, 0.4)
+                    local yon = (hedef - mr.Position)
+                    if yon.Magnitude < 0.5 then return end
+                    sonBolt = os.clock()
+                    packets.VoodooSpell.send({ targetPos = hedef, aimDirection = yon.Unit })
+                    eventDurum(string.format("BOLT -> %s (%d%%)", p.Name, math.floor(h.Health / math.max(h.MaxHealth, 1) * 100)))
+                end)
+            end
+        end
+    end)
+
+    -- ===== 4) YAY AIM (kamera kilidi, sadece yay cekilirken) =====
+    local function yayYonu(hedefRoot)
+        local ch = player.Character; if not ch then return nil end
+        local arac = toolbar and itemData and itemData[toolbar.equippedName]
+        if not arac or arac.useType ~= "Draw" or not arac.velocityMagnitude then return nil end
+        local mermi = (toolbar.selectedProjectile and itemData[toolbar.selectedProjectile]) or {}
+        local v = arac.velocityMagnitude + (mermi.additionalVelocity or 0)
+        local g = 122.2 - (mermi.additionalGravity or 0)
+        if v <= 1 or g <= 0 then return nil end
+        local origin = (ch:GetPivot() * gameUtil.muzzleOffset).Position
+        local tp = hedefRoot.Position + Vector3.new(0, 0.5, 0)
+        local vel = hedefRoot.AssemblyLinearVelocity
+        local t, ang, d = 0, 0, Vector3.new(0, 0, -1)
+        for _ = 1, 4 do
+            local P = tp + vel * t
+            local dv = Vector3.new(P.X - origin.X, 0, P.Z - origin.Z)
+            local dist, h = dv.Magnitude, P.Y - origin.Y
+            if dist < 0.5 then return nil end
+            d = dv.Unit
+            local disc = v ^ 4 - g * (g * dist * dist + 2 * h * v * v)
+            if disc >= 0 then ang = math.atan2(v * v - math.sqrt(disc), g * dist) else ang = math.atan2(h, dist) end
+            t = dist / math.max(v * math.cos(ang), 1)
+        end
+        return d * math.cos(ang) + Vector3.new(0, math.sin(ang), 0)
+    end
+
+    pcall(function()
+        RunService:BindToRenderStep("BoogaYayAim", Enum.RenderPriority.Camera.Value + 1, function()
+            if not ayarlar.yayAim or not oyunFn or not oyunFn.activateHeld then return end
+            pcall(function()
+                local p = enYakinDusman(ayarlar.yayMenzil)
+                local r = p and p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+                if not r then return end
+                local D = yayYonu(r)
+                if not D then return end
+                local cam = workspace.CurrentCamera
+                local S = UIS.TouchEnabled and Vector2.new(cam.ViewportSize.X / 2, cam.ViewportSize.Y / 2.5) or UIS:GetMouseLocation()
+                local ray = cam:ViewportPointToRay(S.X, S.Y)
+                local lv = cam.CFrame:VectorToObjectSpace(ray.Direction)
+                local R = CFrame.lookAt(Vector3.zero, D) * CFrame.lookAt(Vector3.zero, lv):Inverse()
+                cam.CFrame = CFrame.new(cam.CFrame.Position) * R
+            end)
+        end)
+    end)
+
+
+    toggleEkle(pages.Event, 1, 2, "EVENT ESP", "eventEsp", function() espGuncelle() end)
+    toggleEkle(pages.Event, 2, 2, "OTO YURU (EVENT)", "eventYuru")
+    inputEkle(pages.Event, 1, 34, "Yuru menzil:", "eventMenzil", false, 20, 3000)
+    toggleEkle(pages.Event, 1, 74, "AUTO BOLT", "autoBolt")
+    inputEkle(pages.Event, 2, 74, "Rakip can % <=", "boltCan", false, 1, 100)
+    inputEkle(pages.Event, 1, 106, "Bolt menzil:", "boltMenzil", false, 5, 200)
+    toggleEkle(pages.Event, 1, 146, "YAY AIM", "yayAim")
+    inputEkle(pages.Event, 2, 146, "Yay menzil:", "yayMenzil", false, 10, 500)
+    table.insert(ekTemizle, function()
+        pcall(function() RunService:UnbindFromRenderStep("BoogaYayAim") end)
+        espTemizle(); pcall(function() espGui:Destroy() end)
+    end)
 end
 
 local function configListesiniYenile()
@@ -1678,7 +1922,7 @@ cfgSaveBtn.MouseButton1Click:Connect(function()
     local kayitAyar = {}
     for k, v in pairs(ayarlar) do
         if k == "eatTusu" or k == "pitchTusu" then kayitAyar[k] = v.Name
-        elseif k == "pathAktif" or k == "autoClickAktif" or k == "killauraAktif" or k == "autoPitch" or k == "marketSniper" then kayitAyar[k] = false
+        elseif k == "pathAktif" or k == "autoClickAktif" or k == "killauraAktif" or k == "autoPitch" or k == "marketSniper" or k == "eventYuru" or k == "autoBolt" or k == "yayAim" then kayitAyar[k] = false
         elseif k ~= "guiTusu" then kayitAyar[k] = v end
     end
     writefile(CONFIG_KLASOR .. "/" .. ad .. ".json", HttpService:JSONEncode({ ayarlar = kayitAyar, seciliItemler = seciliItemler, pathNoktalari = pathNoktalari }))
