@@ -75,7 +75,7 @@ local function anahtar(y, metin, acik)
 end
 local kodAcik = anahtar(98, "Oyun kodu (decompile)", true)
 local verAcik = anahtar(128, "Veri modulleri (require)", true)
-local tamAcik = anahtar(158, "TAM KAYIT (workspace dosya)", true)
+local tamAcik = anahtar(158, "TAM KAYIT (tek dosya)", true)
 
 local durumL = Instance.new("TextLabel", panel)
 durumL.Size = UDim2.new(0, 230, 0, 22); durumL.Position = UDim2.new(0, 10, 0, 188)
@@ -322,19 +322,15 @@ local function tara()
 
     -- N esit parcaya (satir sinirinda) bol
     parcalar = {}
-    local hedef = tam and boyut or math.ceil(#hepsi / N)
-    local limit = tam and math.huge or (N - 1)
+    local kes = tam and string.sub(hepsi, 1, N * boyut) or hepsi
+    local hedef = math.ceil(#kes / N)
+    local limit = N - 1
     local simdi = ""
-    for l in (hepsi .. "\n"):gmatch("(.-)\n") do
+    for l in (kes .. "\n"):gmatch("(.-)\n") do
         if #simdi + #l + 1 > hedef and #simdi > 0 and #parcalar < limit then table.insert(parcalar, simdi); simdi = "" end
         simdi = simdi .. l .. "\n"
     end
     if #simdi > 0 then table.insert(parcalar, simdi) end
-    if tam then
-        for i, p in ipairs(parcalar) do
-            pcall(writefile, string.format("OyunDok_%02d.txt", i), string.format("[PARCA %d/%d]\n", i, #parcalar) .. p)
-        end
-    end
     return #hepsi, butce
 end
 
