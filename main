@@ -1,13 +1,10 @@
--- OYUN DOKUMU (her oyunda calisir): oyunun yapisini, remote/paketlerini, veri modullerini ve kodunu panoya kopyalar.
--- GUI: "Parca sayisi" kac kez yapistiracaksan o. "Parca boyutu" her yapistirmanin buyuklugu (bin karakter).
--- Toplam butce = parca sayisi x parca boyutu. Her sey sigmazsa en onemliler once gelir, kod bolumu kisaltilir.
--- Kullanim: ayarla -> TARA -> bitince KOPYALA 1/N -> sohbete yapistir -> tekrar bas (2/N) ...
+-- OYUN DOKUMU (her oyunda calisir): oyunun yapisini, remote'larini, veri modullerini ve TUM kodunu (kesmeden) workspace'e yazar.
+-- Kullanim: calistir -> TARA -> bitince Delta workspace'inde OyunDokumu.txt (cok buyukse OyunDokumu_1.txt, _2.txt ...) olusur.
 
 local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local me = Players.LocalPlayer
-local kopya = setclipboard or toclipboard or (syn and syn.write_clipboard)
 
 if _G.OyunDokTemizle then pcall(_G.OyunDokTemizle) end
 
@@ -19,7 +16,7 @@ if not gui.Parent then gui.Parent = me:WaitForChild("PlayerGui") end
 _G.OyunDokTemizle = function() pcall(function() gui:Destroy() end) end
 
 local panel = Instance.new("Frame", gui)
-panel.Size = UDim2.new(0, 250, 0, 268); panel.Position = UDim2.new(0.5, -125, 0, 10)
+panel.Size = UDim2.new(0, 250, 0, 130); panel.Position = UDim2.new(0.5, -125, 0, 10)
 panel.BackgroundColor3 = Color3.fromRGB(22, 22, 26); panel.BorderSizePixel = 0
 Instance.new("UICorner", panel).CornerRadius = UDim.new(0, 10)
 
@@ -47,43 +44,13 @@ do
     end)
 end
 
-local function etiketliKutu(y, metin, varsayilan)
-    local l = Instance.new("TextLabel", panel)
-    l.Size = UDim2.new(0.6, 0, 0, 28); l.Position = UDim2.new(0, 10, 0, y); l.BackgroundTransparency = 1
-    l.Text = metin; l.TextColor3 = Color3.fromRGB(200, 200, 200); l.Font = Enum.Font.Gotham; l.TextSize = 12
-    l.TextXAlignment = Enum.TextXAlignment.Left
-    local k = Instance.new("TextBox", panel)
-    k.Size = UDim2.new(0.3, 0, 0, 26); k.Position = UDim2.new(0.66, 0, 0, y + 1)
-    k.BackgroundColor3 = Color3.fromRGB(45, 45, 52); k.TextColor3 = Color3.new(1, 1, 1)
-    k.Font = Enum.Font.GothamBold; k.TextSize = 13; k.Text = varsayilan; k.ClearTextOnFocus = false
-    Instance.new("UICorner", k).CornerRadius = UDim.new(0, 6)
-    return k
-end
-local kutuSayi = etiketliKutu(34, "Parca sayisi (1-20):", "4")
-local kutuBoyut = etiketliKutu(66, "Parca boyutu (bin kar.):", "15")
-
-local function anahtar(y, metin, acik)
-    local b = Instance.new("TextButton", panel)
-    b.Size = UDim2.new(0, 230, 0, 26); b.Position = UDim2.new(0, 10, 0, y)
-    b.Font = Enum.Font.Gotham; b.TextSize = 12; b.TextColor3 = Color3.new(1, 1, 1)
-    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
-    local durum = acik
-    local function g() b.Text = metin .. ": " .. (durum and "ACIK" or "KAPALI"); b.BackgroundColor3 = durum and Color3.fromRGB(40, 120, 70) or Color3.fromRGB(110, 50, 50) end
-    g()
-    b.MouseButton1Click:Connect(function() durum = not durum; g() end)
-    return function() return durum end
-end
-local kodAcik = anahtar(98, "Oyun kodu (decompile)", true)
-local verAcik = anahtar(128, "Veri modulleri (require)", true)
-local tamAcik = anahtar(158, "TAM KAYIT (tek dosya)", true)
-
 local durumL = Instance.new("TextLabel", panel)
-durumL.Size = UDim2.new(0, 230, 0, 22); durumL.Position = UDim2.new(0, 10, 0, 188)
+durumL.Size = UDim2.new(0, 230, 0, 36); durumL.Position = UDim2.new(0, 10, 0, 34)
 durumL.BackgroundTransparency = 1; durumL.TextColor3 = Color3.fromRGB(180, 180, 180)
 durumL.Font = Enum.Font.Gotham; durumL.TextSize = 11; durumL.Text = "Hazir"; durumL.TextWrapped = true
 
 local btn = Instance.new("TextButton", panel)
-btn.Size = UDim2.new(0, 230, 0, 40); btn.Position = UDim2.new(0, 10, 0, 218)
+btn.Size = UDim2.new(0, 230, 0, 40); btn.Position = UDim2.new(0, 10, 0, 78)
 btn.BackgroundColor3 = Color3.fromRGB(50, 100, 190); btn.TextColor3 = Color3.new(1, 1, 1)
 btn.Font = Enum.Font.GothamBold; btn.TextSize = 14; btn.Text = "TARA"
 Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
@@ -91,28 +58,23 @@ Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
 local function durumYaz(s) durumL.Text = s end
 
 -- ===== YARDIMCILAR =====
-local function sayiAl(kutu, min, max, vars)
-    local n = tonumber(kutu.Text) or vars
-    return math.clamp(math.floor(n), min, max)
-end
-
 local function ser(v, d, seen)
     d = d or 0; seen = seen or {}
     local tv = typeof(v)
     if tv == "table" then
         if seen[v] then return "<dongu>" end
-        if d >= 3 then return "{...}" end
+        if d >= 5 then return "{...}" end
         seen[v] = true
         local p, n = {}, 0
         for k, x in pairs(v) do
             n = n + 1
-            if n > 30 then table.insert(p, "..."); break end
+            if n > 300 then table.insert(p, "..."); break end
             table.insert(p, tostring(k) .. "=" .. ser(x, d + 1, seen))
         end
         seen[v] = nil
         return "{" .. table.concat(p, ", ") .. "}"
     elseif tv == "string" then
-        return '"' .. (#v > 80 and (v:sub(1, 80) .. "...") or v) .. '"'
+        return '"' .. (#v > 400 and (v:sub(1, 400) .. "...") or v) .. '"'
     end
     return tostring(v)
 end
@@ -152,14 +114,11 @@ local function yolu(inst)
 end
 
 -- ===== TARAMA =====
-local parcalar = {}
 local calisiyor = false
 
 local function tara()
-    local N = sayiAl(kutuSayi, 1, 20, 4)
-    local boyut = sayiAl(kutuBoyut, 3, 60, 15) * 1000
-    local tam = tamAcik() and writefile ~= nil
-    local butce = tam and 4000000 or (N * boyut)
+    local kodAcik = function() return true end
+    local verAcik = function() return true end
     local bolumler = {} -- { baslik, metin }
     local function ekle(b, fn)
         local ok, r = pcall(fn)
@@ -188,7 +147,7 @@ local function tara()
             end
         end
         table.sort(isimler)
-        if #isimler > 400 then return #isimler .. " adet, ilk 400:\n" .. table.concat(isimler, "\n", 1, 400) end
+        if false then end
         return #isimler .. " adet:\n" .. table.concat(isimler, "\n")
     end)
 
@@ -205,14 +164,14 @@ local function tara()
     end)
 
     durumYaz("Hiyerarsi...")
-    ekle("WORKSPACE (ust duzey, tekrarlar gruplandi)", function() return agac(workspace, 2, 150) end)
-    ekle("REPLICATEDSTORAGE", function() return agac(RS, 3, 260) end)
+    ekle("WORKSPACE (ust duzey, tekrarlar gruplandi)", function() return agac(workspace, 4, 3000) end)
+    ekle("REPLICATEDSTORAGE", function() return agac(RS, 6, 6000) end)
     ekle("REPLICATEDFIRST / STARTERPLAYER / STARTERGUI", function()
-        return "ReplicatedFirst:\n" .. agac(game:GetService("ReplicatedFirst"), 2, 40)
-            .. "\nStarterPlayer:\n" .. agac(game:GetService("StarterPlayer"), 3, 60)
-            .. "\nStarterGui:\n" .. agac(game:GetService("StarterGui"), 2, 60)
+        return "ReplicatedFirst:\n" .. agac(game:GetService("ReplicatedFirst"), 4, 800)
+            .. "\nStarterPlayer:\n" .. agac(game:GetService("StarterPlayer"), 5, 800)
+            .. "\nStarterGui:\n" .. agac(game:GetService("StarterGui"), 4, 800)
     end)
-    ekle("PLAYERGUI", function() return agac(me.PlayerGui, 3, 140) end)
+    ekle("PLAYERGUI", function() return agac(me.PlayerGui, 5, 2500) end)
     ekle("LIGHTING / SERVICES", function()
         local L = game:GetService("Lighting")
         return string.format("Lighting: ClockTime=%s Brightness=%s Technology=%s | FilteringEnabled(workspace)=%s | StreamingEnabled=%s | Gravity=%s",
@@ -264,9 +223,9 @@ local function tara()
                     local yol = yolu(sc):lower()
                     if yol:find("%.data%.") or yol:find("config") or yol:find("settings") then
                         n = n + 1
-                        if n > 60 then break end
+                        if n > 600 then break end
                         local ok, r = pcall(require, sc)
-                        if ok then table.insert(out, yolu(sc) .. ": " .. string.sub(ser(r), 1, 700)) end
+                        if ok then table.insert(out, yolu(sc) .. ": " .. string.sub(ser(r), 1, 30000)) end
                         if n % 5 == 0 then task.wait() end
                     end
                 end
@@ -276,87 +235,56 @@ local function tara()
     end
 
     -- ONCE butce kalaniyla kodu kisalt: onemli bolumler (kod disi) toplam
-    local kodAyrildi = 0
-    local simdiki = 0
-    for _, b in ipairs(bolumler) do simdiki = simdiki + #b[1] + #b[2] + 20 end
-
     if kodAcik() and decompile then
-        local kalan = math.max(butce - simdiki, 0)
         durumYaz("Kod taraniyor 0/" .. #scriptler)
         local satirlar = {}
-        local perScript = (#scriptler > 0) and math.clamp(math.floor(kalan / #scriptler), 700, tam and 80000 or 7000) or 3000
-        local kullanilan = 0
         -- once buyuk/onemli olabilecek scriptler: boyuta gore sirala degil, yola gore (Game/Modules once)
         for i, sc in ipairs(scriptler) do
-            if kullanilan >= kalan then break end
             if i % 4 == 0 then durumYaz(string.format("Kod taraniyor %d/%d", i, #scriptler)); task.wait() end
             local ok, src = pcall(decompile, sc)
             if ok and type(src) == "string" and #src > 0 then
-                local parca = src
-                if #parca > perScript then parca = string.sub(parca, 1, perScript) .. "\n--[[ KESILDI (" .. #src .. " kar.) ]]" end
-                table.insert(satirlar, "----- " .. yolu(sc) .. " (" .. #src .. " kar.) -----\n" .. parca)
-                kullanilan = kullanilan + #parca + 60
+                table.insert(satirlar, "----- " .. yolu(sc) .. " (" .. #src .. " kar.) -----\n" .. src)
             end
         end
-        table.insert(bolumler, { "OYUN KODU (decompile, scriptler basina kisaltildi)", table.concat(satirlar, "\n") })
+        table.insert(bolumler, { "OYUN KODU (decompile, TAM)", table.concat(satirlar, "\n") })
     elseif kodAcik() then
         table.insert(bolumler, { "OYUN KODU", "decompile bu executor'da yok." })
     end
 
-    -- birlestir, butceye gore kes
     durumYaz("Birlestiriliyor...")
     local parcaMetin = {}
-    local toplam = 0
-    for _, b in ipairs(bolumler) do
-        local metin = "##### " .. b[1] .. " #####\n" .. b[2] .. "\n\n"
-        if toplam + #metin > butce then
-            local kalan = butce - toplam
-            if kalan > 300 then table.insert(parcaMetin, string.sub(metin, 1, kalan - 40) .. "\n[BUTCE DOLDU - KESILDI]\n") end
-            toplam = butce
-            break
-        end
-        table.insert(parcaMetin, metin); toplam = toplam + #metin
-    end
+    for _, b in ipairs(bolumler) do table.insert(parcaMetin, "##### " .. b[1] .. " #####\n" .. b[2] .. "\n\n") end
     local hepsi = table.concat(parcaMetin)
-    pcall(function() if writefile then writefile("OyunDokumu.txt", hepsi) end end)
+    if not writefile then error("writefile yok (bu executor dosyaya yazamiyor)") end
 
-    -- N esit parcaya (satir sinirinda) bol
-    parcalar = {}
-    local kes = tam and string.sub(hepsi, 1, N * boyut) or hepsi
-    local hedef = math.ceil(#kes / N)
-    local limit = N - 1
-    local simdi = ""
-    for l in (kes .. "\n"):gmatch("(.-)\n") do
-        if #simdi + #l + 1 > hedef and #simdi > 0 and #parcalar < limit then table.insert(parcalar, simdi); simdi = "" end
-        simdi = simdi .. l .. "\n"
+    durumYaz("Dosyaya yaziliyor...")
+    local MAX = 3000000
+    local dosyalar, buf, bb = {}, {}, 0
+    for l in (hepsi .. "\n"):gmatch("(.-)\n") do
+        if bb + #l + 1 > MAX and bb > 0 then table.insert(dosyalar, table.concat(buf, "\n")); buf = {}; bb = 0 end
+        buf[#buf + 1] = l; bb = bb + #l + 1
     end
-    if #simdi > 0 then table.insert(parcalar, simdi) end
-    return #hepsi, butce
+    if #buf > 0 then table.insert(dosyalar, table.concat(buf, "\n")) end
+    local adlar = {}
+    for i, d in ipairs(dosyalar) do
+        local ad = (#dosyalar == 1) and "OyunDokumu.txt" or string.format("OyunDokumu_%d.txt", i)
+        writefile(ad, d)
+        table.insert(adlar, ad)
+    end
+    return #hepsi, table.concat(adlar, ", ")
 end
 
-local sira = 0
 btn.MouseButton1Click:Connect(function()
     if calisiyor then return end
-    if #parcalar > 0 and btn.Text:find("KOPYALA") then
-        sira = sira + 1
-        if sira > #parcalar then sira = 1 end
-        local ok = kopya and pcall(kopya, string.format("[PARCA %d/%d]\n", sira, #parcalar) .. parcalar[sira])
-        durumYaz(ok and string.format("%d/%d kopyalandi: yapistir, sonra tekrar bas", sira, #parcalar) or "Kopyalama desteklenmiyor")
-        btn.Text = string.format("KOPYALA %d/%d", (sira % #parcalar) + 1, #parcalar)
-        return
-    end
     calisiyor = true
     btn.Text = "TARANIYOR..."; btn.BackgroundColor3 = Color3.fromRGB(150, 110, 30)
     task.spawn(function()
-        local ok, uzunluk, butce = pcall(tara)
+        local ok, uzunluk, adlar = pcall(tara)
         calisiyor = false
+        btn.Text = "TARA"; btn.BackgroundColor3 = Color3.fromRGB(50, 100, 190)
         if ok then
-            sira = 0
-            btn.BackgroundColor3 = Color3.fromRGB(40, 150, 60)
-            btn.Text = string.format("KOPYALA 1/%d", #parcalar)
-            durumYaz(string.format("Hazir: %d kar. toplandi (butce %d)", uzunluk, butce))
+            durumYaz(string.format("BITTI: %d kar. -> %s", uzunluk, adlar))
         else
-            btn.Text = "TARA"; btn.BackgroundColor3 = Color3.fromRGB(50, 100, 190)
             durumYaz("Hata: " .. tostring(uzunluk))
         end
     end)
