@@ -77,7 +77,7 @@ local ayarlar = {
     marketSniper = false, marketOtoAl = false, marketEsik = 50, marketTaramaAralik = 8,
     marketMaxFiyat = 100000, marketMaxAdet = 1, marketListingType = 1, marketTakipListesi = {},
     marketSafeMod = true, marketFullTarama = false, marketFullMaxItem = 50,
-    eventEsp = false, eventYuru = false, eventMenzil = 800, autoBolt = false, boltCan = 40, boltMenzil = 60, yayAim = false, yayMenzil = 150
+    eventEsp = false, eventYuru = false, eventMenzil = 800, boltTusu = Enum.KeyCode.Z, boltMenzil = 80, boltAralik = 0.2, yayAim = false, yayMenzil = 150
 }
 
 -- AÇLIK TAKİBİ
@@ -86,13 +86,16 @@ local aclikDinleniyor = false
 local function aclikDinleBaslat()
     if aclikDinleniyor then return end
     aclikDinleniyor = true
-    pcall(function()
-        local function isle(data)
-            if not scriptCalisiyor then return end
-            pcall(function() if data and data.food then guncelAclik = data.food end end)
+    task.spawn(function()
+        local gu
+        pcall(function() gu = require(ReplicatedStorage.Modules.util.gameUtil) end)
+        while scriptCalisiyor do
+            pcall(function()
+                local f = gu and gu.Data and gu.Data.stats and gu.Data.stats.food
+                if f then guncelAclik = f end
+            end)
+            task.wait(0.25)
         end
-        if packets.UpdateStats and packets.UpdateStats.listen then packets.UpdateStats.listen(isle) end
-        if packets.UpdateStatsUnreliable and packets.UpdateStatsUnreliable.listen then packets.UpdateStatsUnreliable.listen(isle) end
     end)
 end
 table.insert(ekHooks, function() if ayarlar.hungerAktif then aclikDinleBaslat() end end)
@@ -1618,12 +1621,12 @@ local function configYukle(ad)
     if not ok or type(veri) ~= "table" then return end
     if veri.ayarlar then
         for k, v in pairs(veri.ayarlar) do
-            if (k == "eatTusu" or k == "pitchTusu") and Enum.KeyCode[v] then ayarlar[k] = Enum.KeyCode[v]
+            if (k == "eatTusu" or k == "pitchTusu" or k == "boltTusu") and Enum.KeyCode[v] then ayarlar[k] = Enum.KeyCode[v]
             elseif ayarlar[k] ~= nil and k ~= "guiTusu" then ayarlar[k] = v end
         end
     end
     ayarlar.pathAktif = false; ayarlar.autoClickAktif = false; ayarlar.killauraAktif = false; ayarlar.autoPitch = false
-    ayarlar.eventYuru = false; ayarlar.autoBolt = false; ayarlar.yayAim = false
+    ayarlar.eventYuru = false; ayarlar.yayAim = false
     if veri.seciliItemler then
         for k, v in pairs(veri.seciliItemler) do
             seciliItemler[k] = v
@@ -1649,10 +1652,10 @@ do
     pcall(function() espGui.Parent = (gethui and gethui()) or game:GetService("CoreGui") end)
     if not espGui.Parent then espGui.Parent = player:WaitForChild("PlayerGui") end
     local eventDurumLabel = Instance.new("TextLabel", pages.Event)
-    eventDurumLabel.Size = UDim2.new(1, 0, 0, 22); eventDurumLabel.Position = UDim2.new(0, 0, 0, 226)
+    eventDurumLabel.Size = UDim2.new(1, 0, 0, 22); eventDurumLabel.Position = UDim2.new(0, 0, 0, 108)
     eventDurumLabel.BackgroundTransparency = 1; eventDurumLabel.TextColor3 = TEMA.altYazi
     eventDurumLabel.Font = Enum.Font.Code; eventDurumLabel.TextSize = 10; eventDurumLabel.TextWrapped = true
-    eventDurumLabel.Text = "Auto Bolt icin buyu Energy Bolt secili olmali."
+    eventDurumLabel.Text = "Bolt tusu Combat sekmesinde. Energy Bolt secili olmali."
     local function eventDurum(s) eventDurumLabel.Text = s end
     -- ===== YARDIMCILAR =====
     local function eBenimRoot() local c = player.Character; return c and c:FindFirstChild("HumanoidRootPart") end
@@ -1780,43 +1783,68 @@ do
         end
     end)
 
-    -- ===== 3) AUTO BOLT =====
-    local sonBolt = 0
-    task.spawn(function()
-        local uyarildi = false
-        while scriptCalisiyor do
-            task.wait(0.15)
-            if ayarlar.autoBolt then
+    -- ===== 3) BOLT (tusa basinca 3 adet) =====
+    local boltAtiliyor = false
+    local function boltAt()
+        if boltAtiliyor then return end
+        if not (packets and packets.VoodooSpell and gameUtil and gameUtil.Data and itemData) then bildir("Bolt: oyun verisi yok", "hata"); return end
+        local sp = gameUtil.Data.spell
+        if sp ~= "Energy Bolt" then bildir("Bolt: secili buyu Energy Bolt degil", "hata"); return end
+        local maliyet = (itemData[sp] and itemData[sp].voodooCost) or 30
+        local adet = math.min(3, math.floor((gameUtil.Data.voodoo or 0) / maliyet))
+        if adet < 1 then bildir("Bolt: voodoo yetersiz", "hata"); return end
+        boltAtiliyor = true
+        task.spawn(function()
+            for i = 1, adet do
                 pcall(function()
-                    if not (packets and packets.VoodooSpell and gameUtil and gameUtil.Data and itemData) then return end
-                    local sp = gameUtil.Data.spell
-                    if sp ~= "Energy Bolt" then
-                        if not uyarildi then eventDurum("Auto Bolt: secili buyu Energy Bolt degil"); uyarildi = true end
-                        return
-                    end
-                    uyarildi = false
-                    local maliyet = (itemData[sp] and itemData[sp].voodooCost) or 30
-                    if (gameUtil.Data.voodoo or 0) < maliyet then return end
-                    if os.clock() - sonBolt < 1.5 then return end
                     local mr = eBenimRoot(); if not mr then return end
                     local p = enYakinDusman(ayarlar.boltMenzil)
-                    local c = p and p.Character
-                    local h = c and c:FindFirstChildOfClass("Humanoid"); local r = c and c:FindFirstChild("HumanoidRootPart")
-                    if not h or not r then return end
-                    if h.Health / math.max(h.MaxHealth, 1) * 100 > ayarlar.boltCan then return end
+                    local r = p and p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+                    if not r then return end
                     local ping = 0
                     pcall(function() ping = player:GetNetworkPing() end)
                     local v = r.AssemblyLinearVelocity
                     local hedef = r.Position + Vector3.new(v.X, 0, v.Z) * math.clamp(ping + 0.1, 0, 0.4)
-                    local yon = (hedef - mr.Position)
+                    local yon = hedef - mr.Position
                     if yon.Magnitude < 0.5 then return end
-                    sonBolt = os.clock()
                     packets.VoodooSpell.send({ targetPos = hedef, aimDirection = yon.Unit })
-                    eventDurum(string.format("BOLT -> %s (%d%%)", p.Name, math.floor(h.Health / math.max(h.MaxHealth, 1) * 100)))
                 end)
+                if i < adet then task.wait(ayarlar.boltAralik) end
             end
-        end
+            boltAtiliyor = false
+        end)
+    end
+
+    local boltHolder = Instance.new("Frame", pages.Combat)
+    boltHolder.Size = UDim2.new(0.49, 0, 0, 26); boltHolder.Position = UDim2.new(0.51, 0, 0, 162)
+    boltHolder.BackgroundColor3 = TEMA.ustBar
+    Instance.new("UICorner", boltHolder).CornerRadius = UDim.new(0, 5)
+    local boltLbl = Instance.new("TextLabel", boltHolder)
+    boltLbl.Size = UDim2.new(0.56, 0, 1, 0); boltLbl.Position = UDim2.new(0, 6, 0, 0); boltLbl.BackgroundTransparency = 1
+    boltLbl.Text = "Bolt Tus:"; boltLbl.TextColor3 = TEMA.altYazi; boltLbl.Font = Enum.Font.Code; boltLbl.TextSize = 11
+    boltLbl.TextXAlignment = Enum.TextXAlignment.Left
+    local boltBtn = Instance.new("TextButton", boltHolder)
+    boltBtn.Size = UDim2.new(0.40, 0, 0, 20); boltBtn.Position = UDim2.new(0.58, 0, 0, 3)
+    boltBtn.BackgroundColor3 = TEMA.vurgu; boltBtn.Text = ayarlar.boltTusu.Name; boltBtn.TextColor3 = Color3.new(1, 1, 1)
+    boltBtn.Font = Enum.Font.Code; boltBtn.TextSize = 11
+    Instance.new("UICorner", boltBtn).CornerRadius = UDim.new(0, 4)
+    table.insert(uiSenkron, function() boltBtn.Text = ayarlar.boltTusu.Name end)
+    local boltTusBekleniyor = false
+    boltBtn.MouseButton1Click:Connect(function()
+        boltTusBekleniyor = true; boltBtn.Text = "BAS..."; boltBtn.BackgroundColor3 = Color3.fromRGB(185, 125, 30)
     end)
+    inputEkle(pages.Combat, 1, 194, "Bolt menzil:", "boltMenzil", false, 5, 200)
+    local boltConn = UserInputService.InputBegan:Connect(function(input, gpe)
+        if boltTusBekleniyor and input.UserInputType == Enum.UserInputType.Keyboard then
+            boltTusBekleniyor = false; ayarlar.boltTusu = input.KeyCode
+            boltBtn.Text = input.KeyCode.Name; boltBtn.BackgroundColor3 = TEMA.vurgu
+            bildir("Bolt tusu: " .. input.KeyCode.Name, "basari")
+            return
+        end
+        if gpe then return end
+        if input.KeyCode == ayarlar.boltTusu then boltAt() end
+    end)
+    table.insert(ekTemizle, function() boltConn:Disconnect() end)
 
     -- ===== 4) YAY AIM (kamera kilidi, sadece yay cekilirken) =====
     local function yayYonu(hedefRoot)
@@ -1867,11 +1895,8 @@ do
     toggleEkle(pages.Event, 1, 2, "EVENT ESP", "eventEsp", function() espGuncelle() end)
     toggleEkle(pages.Event, 2, 2, "OTO YURU (EVENT)", "eventYuru")
     inputEkle(pages.Event, 1, 34, "Yuru menzil:", "eventMenzil", false, 20, 3000)
-    toggleEkle(pages.Event, 1, 74, "AUTO BOLT", "autoBolt")
-    inputEkle(pages.Event, 2, 74, "Rakip can % <=", "boltCan", false, 1, 100)
-    inputEkle(pages.Event, 1, 106, "Bolt menzil:", "boltMenzil", false, 5, 200)
-    toggleEkle(pages.Event, 1, 146, "YAY AIM", "yayAim")
-    inputEkle(pages.Event, 2, 146, "Yay menzil:", "yayMenzil", false, 10, 500)
+    toggleEkle(pages.Event, 1, 74, "YAY AIM", "yayAim")
+    inputEkle(pages.Event, 2, 74, "Yay menzil:", "yayMenzil", false, 10, 500)
     table.insert(ekTemizle, function()
         pcall(function() RunService:UnbindFromRenderStep("BoogaYayAim") end)
         espTemizle(); pcall(function() espGui:Destroy() end)
@@ -1921,8 +1946,8 @@ cfgSaveBtn.MouseButton1Click:Connect(function()
     local ad = cfgBox.Text:gsub("[^%w_%-]", ""); if ad == "" then return end
     local kayitAyar = {}
     for k, v in pairs(ayarlar) do
-        if k == "eatTusu" or k == "pitchTusu" then kayitAyar[k] = v.Name
-        elseif k == "pathAktif" or k == "autoClickAktif" or k == "killauraAktif" or k == "autoPitch" or k == "marketSniper" or k == "eventYuru" or k == "autoBolt" or k == "yayAim" then kayitAyar[k] = false
+        if k == "eatTusu" or k == "pitchTusu" or k == "boltTusu" then kayitAyar[k] = v.Name
+        elseif k == "pathAktif" or k == "autoClickAktif" or k == "killauraAktif" or k == "autoPitch" or k == "marketSniper" or k == "eventYuru" or k == "yayAim" then kayitAyar[k] = false
         elseif k ~= "guiTusu" then kayitAyar[k] = v end
     end
     writefile(CONFIG_KLASOR .. "/" .. ad .. ".json", HttpService:JSONEncode({ ayarlar = kayitAyar, seciliItemler = seciliItemler, pathNoktalari = pathNoktalari }))
